@@ -31,8 +31,40 @@ spring:
   threads:
     virtual:
       enabled: true
+  kafka:
+    bootstrap-servers: ${KENVIA_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
 
 kenvia:
+  messaging:
+    provider: ${KENVIA_MESSAGING_PROVIDER:EVOLUTION}
+    # URL the WhatsApp provider uses to reach this app (compose: http://app:8080)
+    webhook-base-url: ${KENVIA_WEBHOOK_BASE_URL:}
+    webhook-token: ${KENVIA_WEBHOOK_TOKEN:}
+    typing-delay: 1200ms
+    evolution:
+      base-url: ${EVOLUTION_API_URL:http://localhost:8081}
+      api-key: ${EVOLUTION_API_KEY:}
+    topics:
+      inbound: messages.inbound
+      outbound: messages.outbound
+      partitions: 3
+      replicas: 1
+  conversation:
+    debounce:
+      window: ${KENVIA_DEBOUNCE_WINDOW:4s}
+      max-wait: 15s
+      poll-interval: 1s
+      batch-size: 50
+      retry-delay: 30s
   security:
     jwt:
       secret: ${KENVIA_JWT_SECRET}

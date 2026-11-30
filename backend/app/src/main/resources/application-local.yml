@@ -9,6 +9,12 @@ kenvia:
   security:
     jwt:
       secret: ${KENVIA_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+  messaging:
+    # app running on the host (IDE) as seen from the Evolution container
+    webhook-base-url: ${KENVIA_WEBHOOK_BASE_URL:http://host.docker.internal:8080}
+    webhook-token: ${KENVIA_WEBHOOK_TOKEN:local-dev-webhook-token-change-me}
+    evolution:
+      api-key: ${EVOLUTION_API_KEY:local-evolution-key}
   bootstrap:
     admin:
       email: ${KENVIA_BOOTSTRAP_ADMIN_EMAIL:admin@kenvia.local}

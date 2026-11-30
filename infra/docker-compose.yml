@@ -72,6 +72,13 @@ services:
       - "${EVOLUTION_PORT:-8081}:8080"
     volumes:
       - evolution_instances:/evolution/instances
+    healthcheck:
+      # first start runs database migrations (~40s)
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/ > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
 
   app:
     build:
@@ -80,6 +87,8 @@ services:
       postgres:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      evolution-api:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
@@ -94,6 +103,9 @@ services:
       KENVIA_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       EVOLUTION_API_URL: http://evolution-api:8080
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-local-evolution-key}
+      # Evolution reaches the app through the compose network
+      KENVIA_WEBHOOK_BASE_URL: ${KENVIA_WEBHOOK_BASE_URL:-http://app:8080}
+      KENVIA_WEBHOOK_TOKEN: ${KENVIA_WEBHOOK_TOKEN:-local-dev-webhook-token-change-me}
     ports:
       - "${KENVIA_APP_PORT:-8080}:8080"
     healthcheck:
