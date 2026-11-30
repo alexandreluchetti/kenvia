@@ -1,0 +1,23 @@
+# Segredos
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+target/
+*.class
+*.log
+
+# IntelliJ / VS Code
+.idea/
+*.iml
+.vscode/
+
+# Node (painel)
+node_modules/
+dist/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
