@@ -1,0 +1,59 @@
+# Secrets come ONLY from environment variables. Non-secret defaults may live here.
+spring:
+  application:
+    name: kenvia
+  profiles:
+    default: local
+  datasource:
+    url: ${KENVIA_DB_URL:jdbc:postgresql://localhost:5432/kenvia}
+    # Runtime role: NOT owner, NOT superuser -> PostgreSQL Row-Level Security applies.
+    username: ${KENVIA_DB_APP_USER:kenvia_app}
+    password: ${KENVIA_DB_APP_PASSWORD}
+    hikari:
+      pool-name: kenvia-pool
+      maximum-pool-size: ${KENVIA_DB_POOL_SIZE:10}
+  flyway:
+    # Migrations run as the schema owner, on a dedicated connection (not the tenant-aware pool).
+    url: ${spring.datasource.url}
+    user: ${KENVIA_DB_OWNER_USER:kenvia}
+    password: ${KENVIA_DB_OWNER_PASSWORD}
+    locations: classpath:db/migration
+    placeholders:
+      approle: ${KENVIA_DB_APP_USER:kenvia_app}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  threads:
+    virtual:
+      enabled: true
+
+kenvia:
+  security:
+    jwt:
+      secret: ${KENVIA_JWT_SECRET}
+      issuer: kenvia
+      ttl: 8h
+  bootstrap:
+    admin:
+      email: ${KENVIA_BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${KENVIA_BOOTSTRAP_ADMIN_PASSWORD:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    correlation: "[tenant=%X{tenantId:-} user=%X{userId:-} corr=%X{correlationId:-}] "
+  include-application-name: false

@@ -1,0 +1,7 @@
+# Production: every secret must be provided through the environment; structured JSON logs.
+logging:
+  structured:
+    format:
+      console: ecs
+  level:
+    root: INFO
