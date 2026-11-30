@@ -24,6 +24,14 @@ cd backend && mvn -pl app -am spring-boot:run
 - Admin local: `admin@kenvia.local` / `admin12345`, criado no startup se não houver nenhum admin. Só para dev.
 - Evolution API: `http://localhost:8081`, chave `EVOLUTION_API_KEY`.
 
+## Fluxo de branches e PRs
+
+- `main`: produção/estável. **Só recebe PR vindo de `dev`.**
+- `dev`: integração. **Todo PR de desenvolvimento aponta para `dev`**, inclusive hotfix.
+- Branches de trabalho saem de `dev`, com os prefixos `feature/`, `refactor/`, `bugfix/` e `hotfix/`.
+- Nunca commitar direto em `main` ou `dev`. Nunca abrir PR de branch de trabalho para `main`.
+- O workflow `.github/workflows/pr-target-guard.yml` falha qualquer PR que viole a regra. O CI roda em PRs e pushes para `main` e `dev`.
+
 ## Estrutura
 
 ```
