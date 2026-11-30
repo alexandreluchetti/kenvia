@@ -1,0 +1,19 @@
+# Local development defaults (docker compose in /infra). Dev-only values: NEVER reuse them anywhere else.
+spring:
+  datasource:
+    password: ${KENVIA_DB_APP_PASSWORD:kenvia_app}
+  flyway:
+    password: ${KENVIA_DB_OWNER_PASSWORD:kenvia}
+
+kenvia:
+  security:
+    jwt:
+      secret: ${KENVIA_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+  bootstrap:
+    admin:
+      email: ${KENVIA_BOOTSTRAP_ADMIN_EMAIL:admin@kenvia.local}
+      password: ${KENVIA_BOOTSTRAP_ADMIN_PASSWORD:admin12345}
+
+logging:
+  level:
+    com.kenvia: DEBUG

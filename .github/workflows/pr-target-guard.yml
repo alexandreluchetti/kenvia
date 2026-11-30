@@ -1,0 +1,27 @@
+# Branch flow: feature/*, refactor/*, bugfix/*, hotfix/* -> dev -> main.
+# Only `dev` may open pull requests into `main`; every other branch must target `dev`.
+# Make the "pr-target-guard" check required in the branch protection of `main` and `dev`.
+name: PR target guard
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+jobs:
+  pr-target-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check source and target branches
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          echo "PR: $HEAD -> $BASE"
+          if [ "$BASE" = "main" ] && [ "$HEAD" != "dev" ]; then
+            echo "::error::Only 'dev' can open pull requests into 'main'. Retarget this PR to 'dev'."
+            exit 1
+          fi
+          if [ "$BASE" != "main" ] && [ "$BASE" != "dev" ]; then
+            echo "::error::Pull requests must target 'dev' (or 'main' when the source is 'dev')."
+            exit 1
+          fi
