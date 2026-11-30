@@ -49,6 +49,8 @@ class RegisterInboundMessageUseCaseTest {
         verify(messages).createIfAbsent(stored.capture());
         assertThat(stored.getValue().conversationId()).isEqualTo(existing.id());
         assertThat(stored.getValue().externalId()).isEqualTo("WA-1");
+        // arrival time, not the provider's second-precision timestamp (keeps the order of a burst)
+        assertThat(stored.getValue().createdAt()).isEqualTo(NOW);
         verify(conversations).scheduleProcessing(existing.id(), NOW, NOW.plusSeconds(4), NOW, "João");
     }
 
@@ -83,6 +85,6 @@ class RegisterInboundMessageUseCaseTest {
 
     private InboundMessageReceived event(String externalId) {
         return new InboundMessageReceived(UUID.randomUUID(), tenantId, channelId, MessagingProvider.EVOLUTION,
-                externalId, "5511999990000", "João", "Oi", NOW, NOW);
+                externalId, "5511999990000", "João", "Oi", NOW.minusSeconds(2), NOW);
     }
 }

@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 
 /**
  * Boots the whole app against real PostgreSQL and Kafka (Testcontainers), reproducing production roles:
@@ -34,8 +35,11 @@ public abstract class AbstractIntegrationTest {
     public static final String ADMIN_PASSWORD = "admin-test-password";
     public static final String WEBHOOK_TOKEN = "test-webhook-token-0123456789";
 
-    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
-    protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1");
+    // generous startup timeouts: slow/loaded Docker hosts (CI runners, laptops running compose) were flaky
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
+            .withStartupTimeout(Duration.ofMinutes(2));
+    protected static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1")
+            .withStartupTimeout(Duration.ofMinutes(3));
 
     static {
         POSTGRES.start();

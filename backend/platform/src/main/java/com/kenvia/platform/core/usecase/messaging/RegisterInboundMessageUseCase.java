@@ -42,8 +42,10 @@ public class RegisterInboundMessageUseCase {
             Conversation conversation = conversations.findOrCreate(Conversation.start(event.tenantId(),
                     event.channelId(), event.customerPhone(), event.customerName(), now));
 
+            // Ordered by arrival (Kafka keeps per-conversation order). The provider timestamp has 1 s precision,
+            // so messages typed in the same second would tie and could be answered out of order.
             Message message = Message.inbound(event.tenantId(), conversation.id(), event.externalId(), event.text(),
-                    event.sentAt());
+                    now);
             if (!messages.createIfAbsent(message)) {
                 return Result.DUPLICATE;
             }
