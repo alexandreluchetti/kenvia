@@ -5,8 +5,9 @@ Plataforma SaaS multi-tenant de atendimento automatizado via WhatsApp. A primeir
 ## Estado atual
 
 - **Fase 0 (Fundação): concluída** e mesclada em `dev`.
-- **Fase 1 (Mensageria): implementada** na branch `feature/phase-1-messaging`, aguardando revisão. Falta o teste manual com um número real (ver "Teste manual do eco").
-- **Próxima: Fase 2 (Cadastro e cardápio).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
+- **Fase 1 (Mensageria): concluída** e mesclada em `dev`. Ainda falta o teste manual com um número real (ver "Teste manual do eco").
+- **Fase 2 (Cadastro e cardápio): implementada** na branch `feature/phase-2-catalog`, aguardando revisão. Testada com o Claude real em 2026-12-01 pelo webhook simulado (proposta, `ok` e cardápio salvo com `source: WHATSAPP`). Falta só o teste com um celular de verdade.
+- **Próxima: Fase 3 (Agente de atendimento).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
 
 ## Comandos
 
@@ -36,6 +37,17 @@ Use um número de **teste**: a Evolution não é oficial e há risco de baniment
 4. Escaneie o QR no WhatsApp do número de teste, em "Aparelhos conectados". Se o QR expirar, repita a chamada, ou use o manager em `http://localhost:8081/manager`.
 5. De outro celular, mande mensagens seguidas para esse número. Depois de cerca de 4 s sem mensagens novas chega **uma** resposta `Eco: …` com o bloco inteiro.
 
+### Teste manual do cardápio (Fase 2)
+
+Cada mensagem gera chamadas pagas ao Claude.
+
+1. Defina `ANTHROPIC_API_KEY` em `infra/.env` e suba o app.
+2. Como owner do tenant, cadastre o celular do dono: `PUT /api/settings/admin-phones` com `[{"phone":"55DDDNÚMERO","name":"Dono"}]`.
+3. Desse celular, mande para o número do bot: `Hoje: frango assado, bife acebolado. P R$18, M R$22, G R$26`. A resposta é o resumo interpretado, e nada é salvo ainda.
+4. Responda `ok`. O bot confirma, e `GET /api/catalog/menus/{hoje}` traz o cardápio com `source: WHATSAPP`.
+
+**Sem um segundo celular:** `infra/scripts/simulate-admin-message.ps1 "<texto>"` envia o webhook da Evolution como se o número admin `5511988887777` (do tenant `marmitaria-teste`) tivesse escrito. O app segue o fluxo real (debounce, agente admin, Claude) e o script mostra a resposta lida do banco. O envio ao WhatsApp fica `FAILED` se o canal não estiver conectado, e isso é esperado. No PowerShell, escape o `$` dos preços: ``R`$18``.
+
 ## Fluxo de branches e PRs
 
 - `main`: produção/estável. **Só recebe PR vindo de `dev`.**
@@ -50,11 +62,11 @@ Use um número de **teste**: a Evolution não é oficial e há risco de baniment
 backend/            Maven multi-módulo (Spring Boot 3.5.x, Java 21), pacote base com.kenvia
   platform-api/     contratos Java puros: Vertical, ToolDefinition, TenantContext, TenantContextHolder, DomainEvent
   platform/         servidor genérico (tenants, usuários, auth/JWT, RLS…); NÃO conhece nichos
-  capabilities/     blocos reutilizáveis (catalog, ordering); só esqueleto na Fase 0
-  vertical-restaurant/  RestaurantVertical (stub) + RestaurantConfig
+  capabilities/     blocos reutilizáveis: catalog (Fase 2); ordering vem na Fase 3/4
+  vertical-restaurant/  RestaurantVertical: prompt e tools do agente admin (cardápio); atendente na Fase 3
   app/              ÚNICO deployável: KenviaApplication, application*.yml, Dockerfile em backend/, testes E2E e ArchUnit
 infra/              docker-compose.yml, postgres/init (cria o papel kenvia_app e o banco evolution)
-docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 multi-tenancy RLS · 0004 pipeline de mensagens
+docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 multi-tenancy RLS · 0004 pipeline de mensagens · 0005 LLM e agente administrativo
 .github/workflows/  CI (mvn verify)
 ```
 
@@ -88,7 +100,7 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
   - Header `X-Correlation-Id` e MDC (`tenantId`, `userId`, `correlationId`).
   - Actuator: `/actuator/health` (com probes) e `/actuator/info`.
   - Logs ECS em JSON no perfil `prod`.
-- **Testes:** 83 no total (o detalhamento por fase está abaixo).
+- **Testes:** 136 no total (o detalhamento por fase está abaixo).
 
 ## O que existe (Fase 1, ADR 0004)
 
@@ -119,11 +131,45 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
   - E2E com Kafka e Postgres reais: rajada vira um eco só, duplicata é processada uma vez, isolamento das tabelas novas, `fromMe` ignorado, token inválido rejeitado.
   - Nos ITs, o provedor é substituído por `RecordingMessagingGateway`.
 
+## O que existe (Fase 2, ADR 0005)
+
+- **Capability `catalog`** (`capabilities`, migrations em `db/migration/capabilities/`).
+  - **Tabelas:** `business_profiles`, `business_hours`, `delivery_fees`, `daily_menus` (itens em JSONB) e `menu_drafts`, todas com RLS.
+  - **API do painel** `/api/catalog/*`:
+    - `profile` (GET/PUT);
+    - `delivery-fees` (GET/PUT, que substitui a lista inteira);
+    - `menus/{date}` (GET/PUT);
+    - `menus/{date}/copy-from/{source}` (POST).
+  - **Permissões:** owner edita e atendente lê, via `@PreAuthorize`. A plataforma liga `@EnableMethodSecurity`.
+  - **Dinheiro:** sempre em centavos (`Money`).
+- **Números administradores:**
+  - `PUT/GET /api/settings/admin-phones` (owner), na tabela `tenant_admin_phones`.
+  - A comparação usa `PhoneNumbers.canonical`, que aceita o número com ou sem o 9º dígito.
+  - No processamento do bloco, número admin vai para o `AdminConversationResponder`, mesmo com o bot pausado.
+- **LLM:**
+  - O `core` usa `LlmGateway` e o loop `AgentRunner`, limitado a 8 chamadas por turno.
+  - O adaptador `AnthropicLlmGateway` (SDK `anthropic-java` 3.15.0) usa `claude-opus-5-5` com effort `medium`, system com cache e `fallbacks: "default"`.
+  - No loop, o turno do assistente é reenviado intacto (`addMessage`), para preservar o thinking.
+  - Sem chave, entra o `UnconfiguredLlmGateway`, que responde "indisponível".
+  - Tokens por tenant ficam em `llm_usage`.
+- **Contratos (`platform-api`):** `Vertical.adminSystemPrompt(ctx)`; `ToolContext.latestUserText`, para regras aplicadas por código.
+- **Agente admin (vertical restaurante):**
+  - Tools: `get_menu`, `propose_menu` (rascunho e resumo gerado por código em `MenuText`), `confirm_menu` e `discard_menu`.
+  - O `confirm_menu` só publica se a última mensagem for um "sim" explícito (`Confirmation`).
+  - O rascunho expira em 2 h.
+- **Configuração `kenvia.llm.*`:** `ANTHROPIC_API_KEY`, `KENVIA_LLM_MODEL`, `KENVIA_LLM_EFFORT`, `KENVIA_LLM_REFUSAL_FALLBACK`, `max-model-calls` e `history-messages`.
+- **Testes:**
+  - Unitários: catalog, vertical, `AgentRunner` e roteamento admin.
+  - Contrato do adaptador Claude contra um stub HTTP.
+  - E2E: fluxo admin completo via WhatsApp e API do catalog, com papéis e RLS. Nos ITs, o LLM é o `ScriptedLlmGateway`.
+
 ## Pendências e observações para as próximas fases
 
-- **Fase 2:**
-  - Números administradores do tenant: o roteamento para o agente admin entra no processamento do bloco (`ProcessDueConversationsUseCase`), antes do respondedor.
-  - A capability `catalog` fica em `capabilities` com migrations em `db/migration/capabilities/`.
+- **Fase 3:**
+  - O respondedor de clientes passa a usar o `AgentRunner`, com `vertical.systemPrompt()` e `customerTools()`. Troque o bean `customerResponder` (`MessagingConfiguration`).
+  - O carrinho entra em `capabilities/ordering`.
+  - `BusinessProfile.isOpenAt` e `DeliveryFeeUseCases.find` já existem para as regras de horário e de taxa.
+- **Ainda não dá para fazer pelo WhatsApp:** atualizar taxas, abrir ou fechar a loja, pausar o bot e consultar pedidos do dia. O agente admin diz que ainda não está disponível. Isso entra nas Fases 4 e 5, e pelo painel antes.
 - **Fase 5:**
   - Notificar o painel em tempo real (mensagens com bot pausado, todas as mensagens).
   - Endpoints para assumir e devolver a conversa (`bot_status`).

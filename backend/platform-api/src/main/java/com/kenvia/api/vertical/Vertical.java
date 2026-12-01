@@ -20,6 +20,12 @@ public interface Vertical {
     /** Tools exposed to the LLM while serving customers. */
     List<ToolDefinition> customerTools();
 
+    /**
+     * Personality and rules of the administrative agent, used when one of the tenant's administrator numbers
+     * talks to the bot (e.g. to update the menu of the day).
+     */
+    String adminSystemPrompt(TenantContext ctx);
+
     /** Tools exposed to the LLM when a tenant administrator talks to the bot. */
     List<ToolDefinition> adminTools();
 

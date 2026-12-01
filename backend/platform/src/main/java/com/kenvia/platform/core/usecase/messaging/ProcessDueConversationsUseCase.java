@@ -4,7 +4,9 @@ import com.kenvia.api.tenant.TenantContextHolder;
 import com.kenvia.platform.core.domain.messaging.Conversation;
 import com.kenvia.platform.core.domain.messaging.Message;
 import com.kenvia.platform.core.domain.messaging.OutboundMessageRequested;
+import com.kenvia.platform.core.domain.messaging.PhoneNumbers;
 import com.kenvia.platform.core.domain.messaging.SenderType;
+import com.kenvia.platform.core.gateway.AdminPhoneGateway;
 import com.kenvia.platform.core.gateway.ConversationGateway;
 import com.kenvia.platform.core.gateway.MessageEventPublisherGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
@@ -32,20 +34,30 @@ public class ProcessDueConversationsUseCase {
     private final ConversationGateway conversations;
     private final MessageGateway messages;
     private final MessageEventPublisherGateway publisher;
-    private final ConversationResponder responder;
+    private final ConversationResponder customerResponder;
+    private final ConversationResponder adminResponder;
+    private final AdminPhoneGateway adminPhones;
     private final TransactionGateway transactions;
     private final Clock clock;
     private final int batchSize;
     private final Duration retryDelay;
 
+    /**
+     * @param customerResponder answers customers (echo in Phase 1, AI attendant in Phase 3)
+     * @param adminResponder    answers the tenant's administrator numbers (admin agent)
+     */
     public ProcessDueConversationsUseCase(ConversationGateway conversations, MessageGateway messages,
-                                          MessageEventPublisherGateway publisher, ConversationResponder responder,
+                                          MessageEventPublisherGateway publisher,
+                                          ConversationResponder customerResponder,
+                                          ConversationResponder adminResponder, AdminPhoneGateway adminPhones,
                                           TransactionGateway transactions, Clock clock, int batchSize,
                                           Duration retryDelay) {
         this.conversations = conversations;
         this.messages = messages;
         this.publisher = publisher;
-        this.responder = responder;
+        this.customerResponder = customerResponder;
+        this.adminResponder = adminResponder;
+        this.adminPhones = adminPhones;
         this.transactions = transactions;
         this.clock = clock;
         this.batchSize = batchSize;
@@ -81,10 +93,17 @@ public class ProcessDueConversationsUseCase {
 
     private void handle(Block block) {
         Conversation conversation = block.conversation();
-        if (block.messages().isEmpty() || !conversation.isBotActive()) {
-            // Paused bot: messages are already stored; the panel shows them (real-time push arrives in Phase 5).
+        if (block.messages().isEmpty()) {
             return;
         }
+        boolean admin = adminPhones.isAdmin(conversation.tenantId(),
+                PhoneNumbers.canonical(conversation.customerPhone()));
+        if (!admin && !conversation.isBotActive()) {
+            // Paused bot: messages are already stored; the panel shows them (real-time push arrives in Phase 5).
+            // Administrators are always answered (they may be the ones who paused it).
+            return;
+        }
+        ConversationResponder responder = admin ? adminResponder : customerResponder;
         Optional<String> reply = responder.respond(conversation, block.messages());
         if (reply.isEmpty()) {
             return;

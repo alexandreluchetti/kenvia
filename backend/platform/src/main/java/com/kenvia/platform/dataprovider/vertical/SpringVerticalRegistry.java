@@ -35,6 +35,7 @@ public class SpringVerticalRegistry implements VerticalRegistryGateway {
         return new TreeSet<>(verticals.keySet());
     }
 
+    @Override
     public Optional<Vertical> find(String verticalId) {
         return Optional.ofNullable(verticals.get(verticalId));
     }

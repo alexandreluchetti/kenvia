@@ -16,6 +16,9 @@ public interface MessageGateway {
 
     Optional<Message> findById(UUID id);
 
+    /** The last {@code limit} messages of the conversation, oldest first (context for the agents). */
+    List<Message> findRecent(UUID conversationId, int limit);
+
     /** Marks every not-yet-processed inbound message of the conversation as processed and returns them in order. */
     List<Message> claimUnprocessedInbound(UUID conversationId, Instant processedAt);
 

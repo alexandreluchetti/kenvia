@@ -9,6 +9,7 @@ import com.kenvia.platform.core.domain.messaging.OutboundMessageRequested;
 import com.kenvia.platform.core.domain.messaging.SenderType;
 import com.kenvia.platform.core.gateway.ConversationGateway;
 import com.kenvia.platform.core.gateway.MessageEventPublisherGateway;
+import com.kenvia.platform.core.gateway.AdminPhoneGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -36,8 +37,11 @@ class ProcessDueConversationsUseCaseTest {
     private final ConversationGateway conversations = mock(ConversationGateway.class);
     private final MessageGateway messages = mock(MessageGateway.class);
     private final MessageEventPublisherGateway publisher = mock(MessageEventPublisherGateway.class);
+    private final AdminPhoneGateway adminPhones = mock(AdminPhoneGateway.class);
+    private final ConversationResponder adminResponder = mock(ConversationResponder.class);
     private final ProcessDueConversationsUseCase useCase = new ProcessDueConversationsUseCase(conversations, messages,
-            publisher, new EchoConversationResponder(), new DirectTransactions(), Clock.fixed(NOW, ZoneOffset.UTC), 50,
+            publisher, new EchoConversationResponder(), adminResponder, adminPhones, new DirectTransactions(),
+            Clock.fixed(NOW, ZoneOffset.UTC), 50,
             Duration.ofSeconds(30));
 
     private final UUID tenantId = UUID.randomUUID();
@@ -77,6 +81,23 @@ class ProcessDueConversationsUseCaseTest {
     }
 
     @Test
+    void adminNumberGoesToTheAdminAgentEvenWithBotPaused() {
+        Conversation conversation = conversation(BotStatus.PAUSED);
+        when(conversations.lockDue(NOW, 50)).thenReturn(List.of(conversation));
+        when(messages.claimUnprocessedInbound(conversation.id(), NOW)).thenReturn(List.of(inbound(conversation, "Oi")));
+        // stored with the 9th digit, WhatsApp sends without it: still the same admin
+        when(adminPhones.isAdmin(tenantId, "551199990000")).thenReturn(true);
+        when(adminResponder.respond(any(), any())).thenReturn(java.util.Optional.of("Olá, chefe!"));
+        when(messages.create(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        useCase.execute();
+
+        ArgumentCaptor<Message> reply = ArgumentCaptor.forClass(Message.class);
+        verify(messages).create(reply.capture());
+        assertThat(reply.getValue().content()).isEqualTo("Olá, chefe!");
+    }
+
+    @Test
     void failedBlockIsReleasedAndRescheduled() {
         Conversation conversation = conversation(BotStatus.ACTIVE);
         Message msg = inbound(conversation, "Oi");
@@ -93,7 +114,7 @@ class ProcessDueConversationsUseCaseTest {
     }
 
     private Conversation conversation(BotStatus status) {
-        return new Conversation(UUID.randomUUID(), tenantId, UUID.randomUUID(), "5511999990000", "João", status,
+        return new Conversation(UUID.randomUUID(), tenantId, UUID.randomUUID(), "551199990000", "João", status,
                 NOW.minusSeconds(5), NOW.minusSeconds(1), NOW.minusSeconds(5), NOW.minusSeconds(60));
     }
 

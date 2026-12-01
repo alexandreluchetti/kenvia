@@ -32,6 +32,7 @@
         <archunit.version>1.4.1</archunit.version>
         <!-- 1.21.4+: compatible with Docker Engine 29 (rejects API < 1.40), used by GitHub runners -->
         <testcontainers.version>1.21.4</testcontainers.version>
+        <anthropic-java.version>3.15.0</anthropic-java.version>
     </properties>
 
     <dependencyManagement>
@@ -55,6 +56,11 @@
                 <groupId>com.kenvia</groupId>
                 <artifactId>vertical-restaurant</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.anthropic</groupId>
+                <artifactId>anthropic-java</artifactId>
+                <version>${anthropic-java.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>

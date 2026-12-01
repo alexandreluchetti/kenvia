@@ -106,6 +106,9 @@ services:
       # Evolution reaches the app through the compose network
       KENVIA_WEBHOOK_BASE_URL: ${KENVIA_WEBHOOK_BASE_URL:-http://app:8080}
       KENVIA_WEBHOOK_TOKEN: ${KENVIA_WEBHOOK_TOKEN:-local-dev-webhook-token-change-me}
+      # Claude (admin agent; customer agent in Phase 3). Empty = agents answer "unavailable".
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      KENVIA_LLM_MODEL: ${KENVIA_LLM_MODEL:-claude-opus-5-5}
     ports:
       - "${KENVIA_APP_PORT:-8080}:8080"
     healthcheck:

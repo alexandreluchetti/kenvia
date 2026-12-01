@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kenvia.platform.configuration.properties.ConversationProperties;
 import com.kenvia.platform.configuration.properties.MessagingProperties;
 import com.kenvia.platform.core.domain.messaging.DebouncePolicy;
+import com.kenvia.platform.core.gateway.AdminPhoneGateway;
 import com.kenvia.platform.core.gateway.ConversationGateway;
+import com.kenvia.platform.core.usecase.messaging.AdminConversationResponder;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.kenvia.platform.core.gateway.MessageEventPublisherGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import com.kenvia.platform.core.gateway.MessagingChannelGateway;
@@ -55,6 +58,7 @@ import java.time.Clock;
 public class MessagingConfiguration {
 
     static final String DLT_SUFFIX = ".dlt";
+    public static final String CUSTOMER_RESPONDER = "customerResponder";
 
     // ---- topics and consumer error handling -------------------------------------------------------------
 
@@ -115,9 +119,9 @@ public class MessagingConfiguration {
         return new DebouncePolicy(properties.debounce().window(), properties.debounce().maxWait());
     }
 
-    /** Phase 1: echo bot. Phase 3 replaces it with the AI attendant. */
-    @Bean
-    ConversationResponder conversationResponder() {
+    /** Customer-facing responder. Phase 1: echo bot. Phase 3 replaces it with the AI attendant. */
+    @Bean(CUSTOMER_RESPONDER)
+    ConversationResponder customerResponder() {
         return new EchoConversationResponder();
     }
 
@@ -146,11 +150,15 @@ public class MessagingConfiguration {
     ProcessDueConversationsUseCase processDueConversationsUseCase(ConversationGateway conversations,
                                                                   MessageGateway messages,
                                                                   MessageEventPublisherGateway publisher,
-                                                                  ConversationResponder responder,
+                                                                  @Qualifier(CUSTOMER_RESPONDER)
+                                                                  ConversationResponder customerResponder,
+                                                                  AdminConversationResponder adminResponder,
+                                                                  AdminPhoneGateway adminPhones,
                                                                   TransactionGateway tx, Clock clock,
                                                                   ConversationProperties properties) {
-        return new ProcessDueConversationsUseCase(conversations, messages, publisher, responder, tx, clock,
-                properties.debounce().batchSize(), properties.debounce().retryDelay());
+        return new ProcessDueConversationsUseCase(conversations, messages, publisher, customerResponder,
+                adminResponder, adminPhones, tx, clock, properties.debounce().batchSize(),
+                properties.debounce().retryDelay());
     }
 
     @Bean

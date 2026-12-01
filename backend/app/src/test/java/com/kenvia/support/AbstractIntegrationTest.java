@@ -25,7 +25,7 @@ import java.time.Duration;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(RecordingMessagingGateway.Config.class)
+@Import({RecordingMessagingGateway.Config.class, ScriptedLlmGateway.Config.class})
 public abstract class AbstractIntegrationTest {
 
     protected static final String APP_ROLE = "kenvia_app";

@@ -8,6 +8,7 @@ import com.kenvia.platform.entrypoint.http.filter.TenantContextFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -24,7 +25,12 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 
+/**
+ * URL rules cover the platform's own areas; modules (capabilities, verticals) protect their endpoints with
+ * method security ({@code @PreAuthorize}), so the platform never needs to know their paths.
+ */
 @Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
 public class SecurityConfiguration {
 
     @Bean
@@ -61,7 +67,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/webhooks/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/platform/**").hasRole(Role.PLATFORM_ADMIN.name())
-                        .requestMatchers("/api/users/**").hasRole(Role.TENANT_OWNER.name())
+                        .requestMatchers("/api/users/**", "/api/settings/**").hasRole(Role.TENANT_OWNER.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .addFilterAfter(new TenantContextFilter(JwtTokenProvider.CLAIM_TENANT_ID, JwtTokenProvider.CLAIM_ROLES),
