@@ -6,7 +6,6 @@ import com.kenvia.api.vertical.ToolResult;
 import com.kenvia.capabilities.core.domain.catalog.Menu;
 import com.kenvia.capabilities.core.domain.catalog.MenuDraft;
 import com.kenvia.capabilities.core.domain.catalog.MenuItem;
-import com.kenvia.capabilities.core.exception.CatalogException;
 import com.kenvia.capabilities.core.usecase.catalog.BusinessProfileUseCases;
 import com.kenvia.capabilities.core.usecase.catalog.MenuDraftUseCases;
 import com.kenvia.capabilities.core.usecase.catalog.MenuUseCases;
@@ -16,7 +15,6 @@ import com.kenvia.vertical.restaurant.core.domain.MenuText;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiFunction;
 
 /**
  * Tools of the WhatsApp admin agent for restaurants. Updating the menu is a two-step flow enforced by code:
@@ -47,7 +45,7 @@ class RestaurantAdminTools {
                         """
                         {"type":"object","properties":{
                           "date":{"type":"string","description":"Data no formato AAAA-MM-DD (opcional)."}}}
-                        """, safe(this::getMenu)),
+                        """, SafeTool.of(this::getMenu)),
                 new ToolDefinition(PROPOSE_MENU,
                         """
                         Interpreta o cardápio enviado pelo administrador e o guarda como RASCUNHO, sem publicar. \
@@ -69,15 +67,15 @@ class RestaurantAdminTools {
                             "required":["name","options"]}},
                           "notes":{"type":"string","description":"Observações gerais opcionais."}},
                          "required":["date","items"]}
-                        """, safe(this::proposeMenu)),
+                        """, SafeTool.of(this::proposeMenu)),
                 new ToolDefinition(CONFIRM_MENU,
                         """
                         Publica o rascunho pendente como cardápio da data. Use SOMENTE quando a última mensagem \
                         do administrador confirmar explicitamente o resumo (ex.: "ok", "confirmo", "pode salvar").""",
-                        "{\"type\":\"object\",\"properties\":{}}", safe(this::confirmMenu)),
+                        "{\"type\":\"object\",\"properties\":{}}", SafeTool.of(this::confirmMenu)),
                 new ToolDefinition(DISCARD_MENU,
                         "Descarta o rascunho pendente quando o administrador desistir da alteração.",
-                        "{\"type\":\"object\",\"properties\":{}}", safe(this::discardMenu)));
+                        "{\"type\":\"object\",\"properties\":{}}", SafeTool.of(this::discardMenu)));
     }
 
     private ToolResult getMenu(ToolContext ctx, Map<String, Object> args) {
@@ -112,24 +110,22 @@ class RestaurantAdminTools {
                     responder "ok" para salvar.""");
         }
         Menu menu = drafts.confirm();
-        return ToolResult.ok("Cardápio de " + MenuText.date(menu.date()) + " salvo com " + menu.items().size()
-                + " item(ns). Já está valendo para os clientes.");
+        return ToolResult.ok("""
+                Salvo. Envie ao administrador exatamente a mensagem abaixo, sem repetir nem alterar os preços:
+
+                """ + confirmedText(menu));
+    }
+
+    /** Final confirmation built by code, so the prices the owner reads are exactly the saved ones. */
+    static String confirmedText(Menu menu) {
+        return "✅ Cardápio de " + MenuText.date(menu.date()) + " salvo com " + menu.items().size()
+                + " item(ns). O atendente já usa este cardápio com os clientes.\n\n"
+                + MenuText.menu(menu.date(), menu.items(), menu.notes());
     }
 
     private ToolResult discardMenu(ToolContext ctx, Map<String, Object> args) {
         return drafts.discard()
                 ? ToolResult.ok("Rascunho descartado. Nada foi alterado no cardápio.")
                 : ToolResult.ok("Não havia rascunho pendente.");
-    }
-
-    /** Business rule violations go back to the model as tool errors (it can ask the administrator to fix them). */
-    private static com.kenvia.api.vertical.ToolHandler safe(BiFunction<ToolContext, Map<String, Object>, ToolResult> fn) {
-        return (ctx, args) -> {
-            try {
-                return fn.apply(ctx, args);
-            } catch (CatalogException e) {
-                return ToolResult.failure(e.getMessage());
-            }
-        };
     }
 }

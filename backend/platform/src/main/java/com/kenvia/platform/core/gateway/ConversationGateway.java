@@ -1,5 +1,6 @@
 package com.kenvia.platform.core.gateway;
 
+import com.kenvia.platform.core.domain.messaging.BotStatus;
 import com.kenvia.platform.core.domain.messaging.Conversation;
 
 import java.time.Instant;
@@ -26,4 +27,7 @@ public interface ConversationGateway {
 
     /** Clears pendingSince/debounceUntil once the pending block has been claimed. */
     void clearPending(UUID conversationId);
+
+    /** Pauses or resumes the bot in the conversation (a person takes over / hands it back). */
+    void updateBotStatus(UUID conversationId, BotStatus status);
 }

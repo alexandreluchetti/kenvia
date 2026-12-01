@@ -40,7 +40,8 @@ class ProcessDueConversationsUseCaseTest {
     private final AdminPhoneGateway adminPhones = mock(AdminPhoneGateway.class);
     private final ConversationResponder adminResponder = mock(ConversationResponder.class);
     private final ProcessDueConversationsUseCase useCase = new ProcessDueConversationsUseCase(conversations, messages,
-            publisher, new EchoConversationResponder(), adminResponder, adminPhones, new DirectTransactions(),
+            new OutboundMessageSender(messages, publisher, new DirectTransactions(), Clock.fixed(NOW, ZoneOffset.UTC)),
+            new EchoConversationResponder(), adminResponder, adminPhones, new DirectTransactions(),
             Clock.fixed(NOW, ZoneOffset.UTC), 50,
             Duration.ofSeconds(30));
 

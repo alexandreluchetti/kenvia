@@ -64,6 +64,27 @@ class TenantIsolationIntegrationTest extends AbstractIntegrationTest {
         assertThat(role.get("rolbypassrls")).isEqualTo(false);
     }
 
+    /** Guard for new tables: anything with a tenant_id column must have RLS enabled AND forced, with a policy. */
+    @Test
+    void everyTenantTableHasForcedRowLevelSecurity() {
+        List<String> unprotected = jdbc.queryForList("""
+                select c.relname
+                  from pg_class c
+                  join pg_namespace n on n.oid = c.relnamespace
+                 where n.nspname = 'public' and c.relkind = 'r'
+                   and exists (select 1 from information_schema.columns col
+                                where col.table_schema = 'public' and col.table_name = c.relname
+                                  and col.column_name = 'tenant_id')
+                   and (not c.relrowsecurity or not c.relforcerowsecurity
+                        or not exists (select 1 from pg_policies p where p.schemaname = 'public'
+                                                                      and p.tablename = c.relname))
+                """, String.class);
+
+        assertThat(unprotected).isEmpty();
+        assertThat(jdbc.queryForList("select tablename from pg_policies where schemaname = 'public'", String.class))
+                .contains("carts", "orders", "daily_menus", "conversations", "users");
+    }
+
     @Test
     void tenantSeesOnlyItsOwnUsers() {
         List<UserJpaEntity> seenByA = TenantContextHolder.callInTenant(tenantA, userRepository::findAll);

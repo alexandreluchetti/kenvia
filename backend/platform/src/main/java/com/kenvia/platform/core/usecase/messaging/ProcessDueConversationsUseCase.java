@@ -3,12 +3,9 @@ package com.kenvia.platform.core.usecase.messaging;
 import com.kenvia.api.tenant.TenantContextHolder;
 import com.kenvia.platform.core.domain.messaging.Conversation;
 import com.kenvia.platform.core.domain.messaging.Message;
-import com.kenvia.platform.core.domain.messaging.OutboundMessageRequested;
 import com.kenvia.platform.core.domain.messaging.PhoneNumbers;
-import com.kenvia.platform.core.domain.messaging.SenderType;
 import com.kenvia.platform.core.gateway.AdminPhoneGateway;
 import com.kenvia.platform.core.gateway.ConversationGateway;
-import com.kenvia.platform.core.gateway.MessageEventPublisherGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import com.kenvia.platform.core.gateway.TransactionGateway;
 
@@ -17,7 +14,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Runs periodically (scheduler). Claims conversations whose debounce window elapsed and hands each block of
@@ -33,7 +29,7 @@ public class ProcessDueConversationsUseCase {
 
     private final ConversationGateway conversations;
     private final MessageGateway messages;
-    private final MessageEventPublisherGateway publisher;
+    private final OutboundMessageSender sender;
     private final ConversationResponder customerResponder;
     private final ConversationResponder adminResponder;
     private final AdminPhoneGateway adminPhones;
@@ -47,14 +43,14 @@ public class ProcessDueConversationsUseCase {
      * @param adminResponder    answers the tenant's administrator numbers (admin agent)
      */
     public ProcessDueConversationsUseCase(ConversationGateway conversations, MessageGateway messages,
-                                          MessageEventPublisherGateway publisher,
+                                          OutboundMessageSender sender,
                                           ConversationResponder customerResponder,
                                           ConversationResponder adminResponder, AdminPhoneGateway adminPhones,
                                           TransactionGateway transactions, Clock clock, int batchSize,
                                           Duration retryDelay) {
         this.conversations = conversations;
         this.messages = messages;
-        this.publisher = publisher;
+        this.sender = sender;
         this.customerResponder = customerResponder;
         this.adminResponder = adminResponder;
         this.adminPhones = adminPhones;
@@ -105,22 +101,7 @@ public class ProcessDueConversationsUseCase {
         }
         ConversationResponder responder = admin ? adminResponder : customerResponder;
         Optional<String> reply = responder.respond(conversation, block.messages());
-        if (reply.isEmpty()) {
-            return;
-        }
-        Instant now = clock.instant();
-        Message outbound = transactions.inTransaction(() -> messages.create(
-                Message.outbound(conversation.tenantId(), conversation.id(), SenderType.BOT, reply.get(), now)));
-        try {
-            publisher.publish(new OutboundMessageRequested(UUID.randomUUID(), conversation.tenantId(),
-                    conversation.id(), outbound.id(), conversation.customerPhone(), now));
-        } catch (RuntimeException e) {
-            transactions.inTransaction(() -> {
-                messages.markFailed(outbound.id(), "Could not publish to the outbound topic: " + e.getMessage());
-                return null;
-            });
-            throw e;
-        }
+        reply.ifPresent(text -> sender.sendBotMessage(conversation, text));
     }
 
     private void reschedule(Block block) {

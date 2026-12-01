@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The "brain" that answers a debounced block of customer messages. Phase 1 uses {@link EchoConversationResponder};
- * Phase 3 plugs in the AI attendant (vertical prompt + tools) behind this same interface.
+ * The "brain" that answers a debounced block of customer messages. Phase 1 used an echo bot;
+ * since Phase 3 customers get the AI attendant ({@link CustomerConversationResponder}) and administrators the admin agent.
  */
 public interface ConversationResponder {
 

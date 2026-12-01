@@ -69,6 +69,9 @@ kenvia:
     refusal-fallback: ${KENVIA_LLM_REFUSAL_FALLBACK:true}
   catalog:
     menu-draft-ttl: 2h
+  ordering:
+    # an idle cart is discarded after this (yesterday's half-finished order never resurfaces)
+    cart-ttl: 12h
   conversation:
     debounce:
       window: ${KENVIA_DEBOUNCE_WINDOW:4s}
