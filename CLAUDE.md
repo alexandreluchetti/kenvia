@@ -6,7 +6,7 @@ Plataforma SaaS multi-tenant de atendimento automatizado via WhatsApp. A primeir
 
 - **Fase 0 (Fundação): concluída** e mesclada em `dev`.
 - **Fase 1 (Mensageria): concluída** e mesclada em `dev`. Ainda falta o teste manual com um número real (ver "Teste manual do eco").
-- **Fase 2 (Cadastro e cardápio): implementada** na branch `feature/phase-2-catalog`, aguardando revisão. Falta o teste manual com o Claude real, que exige `ANTHROPIC_API_KEY` (ver "Teste manual do cardápio").
+- **Fase 2 (Cadastro e cardápio): implementada** na branch `feature/phase-2-catalog`, aguardando revisão. Testada com o Claude real em 2026-12-01 pelo webhook simulado (proposta, `ok` e cardápio salvo com `source: WHATSAPP`). Falta só o teste com um celular de verdade.
 - **Próxima: Fase 3 (Agente de atendimento).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
 
 ## Comandos
@@ -45,6 +45,8 @@ Cada mensagem gera chamadas pagas ao Claude.
 2. Como owner do tenant, cadastre o celular do dono: `PUT /api/settings/admin-phones` com `[{"phone":"55DDDNÚMERO","name":"Dono"}]`.
 3. Desse celular, mande para o número do bot: `Hoje: frango assado, bife acebolado. P R$18, M R$22, G R$26`. A resposta é o resumo interpretado, e nada é salvo ainda.
 4. Responda `ok`. O bot confirma, e `GET /api/catalog/menus/{hoje}` traz o cardápio com `source: WHATSAPP`.
+
+**Sem um segundo celular:** `infra/scripts/simulate-admin-message.ps1 "<texto>"` envia o webhook da Evolution como se o número admin `5511988887777` (do tenant `marmitaria-teste`) tivesse escrito. O app segue o fluxo real (debounce, agente admin, Claude) e o script mostra a resposta lida do banco. O envio ao WhatsApp fica `FAILED` se o canal não estiver conectado, e isso é esperado. No PowerShell, escape o `$` dos preços: ``R`$18``.
 
 ## Fluxo de branches e PRs
 
