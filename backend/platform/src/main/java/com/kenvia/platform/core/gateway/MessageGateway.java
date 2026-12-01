@@ -1,0 +1,28 @@
+package com.kenvia.platform.core.gateway;
+
+import com.kenvia.platform.core.domain.messaging.Message;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface MessageGateway {
+
+    /** Inserts an inbound message unless its external id was already stored. @return false for a duplicate */
+    boolean createIfAbsent(Message message);
+
+    Message create(Message message);
+
+    Optional<Message> findById(UUID id);
+
+    /** Marks every not-yet-processed inbound message of the conversation as processed and returns them in order. */
+    List<Message> claimUnprocessedInbound(UUID conversationId, Instant processedAt);
+
+    /** Undo a claim (processing failed) so the messages are picked up again. */
+    void releaseClaim(List<UUID> messageIds);
+
+    void markSent(UUID messageId, String externalId, Instant sentAt);
+
+    void markFailed(UUID messageId, String error);
+}

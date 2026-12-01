@@ -57,6 +57,8 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // provider webhooks authenticate with their own shared secret
+                        .requestMatchers(HttpMethod.POST, "/webhooks/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/platform/**").hasRole(Role.PLATFORM_ADMIN.name())
                         .requestMatchers("/api/users/**").hasRole(Role.TENANT_OWNER.name())
