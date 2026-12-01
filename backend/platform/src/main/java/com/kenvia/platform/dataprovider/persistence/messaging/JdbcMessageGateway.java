@@ -71,6 +71,18 @@ public class JdbcMessageGateway implements MessageGateway {
     }
 
     @Override
+    public List<Message> findRecent(UUID conversationId, int limit) {
+        return jdbc.sql("""
+                        select * from (
+                            select * from messages where conversation_id = :conversationId
+                             order by created_at desc, id desc limit :limit
+                        ) recent order by created_at, id""")
+                .param("conversationId", conversationId)
+                .param("limit", limit)
+                .query(MAPPER).list();
+    }
+
+    @Override
     public List<Message> claimUnprocessedInbound(UUID conversationId, Instant processedAt) {
         return jdbc.sql("""
                         update messages set processed_at = :processedAt

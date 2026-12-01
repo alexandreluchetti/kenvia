@@ -58,6 +58,17 @@ kenvia:
       outbound: messages.outbound
       partitions: 3
       replicas: 1
+  llm:
+    api-key: ${ANTHROPIC_API_KEY:}
+    model: ${KENVIA_LLM_MODEL:claude-opus-5-5}
+    effort: ${KENVIA_LLM_EFFORT:medium}
+    max-tokens: 16000
+    max-model-calls: 8
+    history-messages: 20
+    # server-side fallback model when Claude declines a request (beta header server-side-fallback-2026-07-01)
+    refusal-fallback: ${KENVIA_LLM_REFUSAL_FALLBACK:true}
+  catalog:
+    menu-draft-ttl: 2h
   conversation:
     debounce:
       window: ${KENVIA_DEBOUNCE_WINDOW:4s}
