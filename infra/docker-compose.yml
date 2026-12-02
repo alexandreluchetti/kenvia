@@ -109,6 +109,11 @@ services:
       # Claude (admin agent; customer agent in Phase 3). Empty = agents answer "unavailable".
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       KENVIA_LLM_MODEL: ${KENVIA_LLM_MODEL:-claude-opus-5-5}
+      # Mercado Pago (Phase 4). Empty token = Pix and card links unavailable (the staff sends the payment data).
+      MERCADOPAGO_ACCESS_TOKEN: ${MERCADOPAGO_ACCESS_TOKEN:-}
+      MERCADOPAGO_WEBHOOK_SECRET: ${MERCADOPAGO_WEBHOOK_SECRET:-}
+      # public URL (tunnel) Mercado Pago uses to notify payments; empty = no notification URL on charges
+      KENVIA_PAYMENT_WEBHOOK_BASE_URL: ${KENVIA_PAYMENT_WEBHOOK_BASE_URL:-}
     ports:
       - "${KENVIA_APP_PORT:-8080}:8080"
     healthcheck:

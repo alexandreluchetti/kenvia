@@ -1,5 +1,6 @@
 package com.kenvia.vertical.restaurant.entrypoint.vertical;
 
+import com.kenvia.api.event.DomainEvent;
 import com.kenvia.api.tenant.TenantContext;
 import com.kenvia.api.vertical.ToolDefinition;
 import com.kenvia.api.vertical.Vertical;
@@ -9,6 +10,7 @@ import com.kenvia.capabilities.core.usecase.catalog.MenuUseCases;
 import com.kenvia.vertical.restaurant.core.domain.MenuText;
 import com.kenvia.vertical.restaurant.core.domain.RestaurantConfig;
 import com.kenvia.vertical.restaurant.core.usecase.RestaurantOrdering;
+import com.kenvia.vertical.restaurant.core.usecase.RestaurantPayments;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -24,12 +26,14 @@ public class RestaurantVertical implements Vertical {
     private final BusinessProfileUseCases profiles;
     private final RestaurantAdminTools adminTools;
     private final RestaurantCustomerTools customerTools;
+    private final RestaurantPayments payments;
 
     public RestaurantVertical(MenuUseCases menus, MenuDraftUseCases drafts, BusinessProfileUseCases profiles,
-                              RestaurantOrdering ordering) {
+                              RestaurantOrdering ordering, RestaurantPayments payments) {
         this.profiles = profiles;
         this.adminTools = new RestaurantAdminTools(menus, drafts, profiles);
-        this.customerTools = new RestaurantCustomerTools(ordering);
+        this.customerTools = new RestaurantCustomerTools(ordering, payments);
+        this.payments = payments;
     }
 
     @Override
@@ -60,7 +64,11 @@ public class RestaurantVertical implements Vertical {
                 5. Com tudo preenchido, chame view_cart, envie o resumo exatamente como veio e pergunte se pode \
                 confirmar.
                 6. Só chame confirm_order depois que o cliente responder confirmando explicitamente. Então envie a \
-                mensagem de confirmação exatamente como a ferramenta devolveu.
+                mensagem de confirmação exatamente como a ferramenta devolveu. O Pix (copia e cola) ou o link de \
+                cartão é enviado automaticamente em mensagens separadas logo depois da sua: nunca escreva códigos \
+                Pix nem links.
+                7. Se o cliente pedir o Pix ou o link de novo, disser que não recebeu ou que expirou, chame \
+                create_payment.
 
                 Regras:
                 - Nunca invente pratos, preços, taxas ou totais, e nunca faça contas: todo valor vem das ferramentas.
@@ -120,5 +128,11 @@ public class RestaurantVertical implements Vertical {
     @Override
     public Class<?> configType() {
         return RestaurantConfig.class;
+    }
+
+    /** Payment confirmed or failed, order moved by the staff: keeps customer and staff informed. */
+    @Override
+    public void onEvent(DomainEvent event) {
+        payments.onEvent(event);
     }
 }

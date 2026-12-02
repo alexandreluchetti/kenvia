@@ -67,6 +67,17 @@ kenvia:
     history-messages: 20
     # server-side fallback model when Claude declines a request (beta header server-side-fallback-2026-07-01)
     refusal-fallback: ${KENVIA_LLM_REFUSAL_FALLBACK:true}
+  payments:
+    # public URL Mercado Pago uses to reach this app (local dev: a tunnel such as ngrok or cloudflared)
+    webhook-base-url: ${KENVIA_PAYMENT_WEBHOOK_BASE_URL:}
+    webhook-token: ${KENVIA_PAYMENT_WEBHOOK_TOKEN:${kenvia.messaging.webhook-token}}
+    mercadopago:
+      base-url: ${MERCADOPAGO_BASE_URL:https://api.mercadopago.com}
+      # test credentials (sandbox) in dev; blank = Pix and card links unavailable
+      access-token: ${MERCADOPAGO_ACCESS_TOKEN:}
+      webhook-secret: ${MERCADOPAGO_WEBHOOK_SECRET:}
+      pix-expiration: 30m
+      card-link-expiration: 2h
   catalog:
     menu-draft-ttl: 2h
   ordering:

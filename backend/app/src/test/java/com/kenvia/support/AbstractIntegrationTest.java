@@ -19,13 +19,14 @@ import java.time.Duration;
  * Boots the whole app against real PostgreSQL and Kafka (Testcontainers), reproducing production roles:
  * Flyway runs as the container superuser (owner) and the app connects as {@value #APP_ROLE},
  * a plain LOGIN role without SUPERUSER/BYPASSRLS, so RLS policies are really exercised.
- * The WhatsApp provider is replaced by {@link RecordingMessagingGateway}.
+ * The WhatsApp provider is replaced by {@link RecordingMessagingGateway} and Mercado Pago by
+ * {@link FakePaymentProvider}.
  * Containers are shared by every integration test (singleton pattern) and stopped by Ryuk.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import({RecordingMessagingGateway.Config.class, ScriptedLlmGateway.Config.class})
+@Import({RecordingMessagingGateway.Config.class, ScriptedLlmGateway.Config.class, FakePaymentProvider.Config.class})
 public abstract class AbstractIntegrationTest {
 
     protected static final String APP_ROLE = "kenvia_app";

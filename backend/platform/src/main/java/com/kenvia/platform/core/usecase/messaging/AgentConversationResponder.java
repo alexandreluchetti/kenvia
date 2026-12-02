@@ -16,7 +16,6 @@ import com.kenvia.platform.core.usecase.agent.AgentRunner;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -48,12 +47,17 @@ public abstract class AgentConversationResponder implements ConversationResponde
 
     protected abstract List<ToolDefinition> tools(Vertical vertical);
 
-    /** Called after the turn with the tools' requested side effects (default: none handled). */
-    protected void afterTurn(Conversation conversation, AgentRunner.Result result) {
+    /**
+     * Called after the turn with the side effects the tools requested (default: none handled).
+     *
+     * @return extra messages to send after the reply, in order
+     */
+    protected List<String> afterTurn(Conversation conversation, AgentRunner.Result result) {
+        return List.of();
     }
 
     @Override
-    public Optional<String> respond(Conversation conversation, List<Message> block) {
+    public List<String> respond(Conversation conversation, List<Message> block) {
         Tenant tenant = tenants.findById(conversation.tenantId())
                 .orElseThrow(() -> new NotFoundException("Estabelecimento não encontrado."));
         Vertical vertical = verticals.find(tenant.verticalId())
@@ -67,8 +71,13 @@ public abstract class AgentConversationResponder implements ConversationResponde
         AgentRunner.Result result = agentRunner.run(new AgentRunner.Request(context, conversation.id(),
                 conversation.customerPhone(), conversation.customerName(), agent(),
                 systemPrompt(vertical, context), history, tools(vertical), latest, block.getLast().createdAt()));
-        afterTurn(conversation, result);
-        return Optional.of(result.reply());
+        List<String> followUps = afterTurn(conversation, result);
+        List<String> out = new ArrayList<>();
+        if (result.reply() != null && !result.reply().isBlank()) {
+            out.add(result.reply());
+        }
+        out.addAll(followUps);
+        return out;
     }
 
     /**

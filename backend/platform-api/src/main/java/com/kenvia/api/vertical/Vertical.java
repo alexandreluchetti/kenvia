@@ -1,5 +1,6 @@
 package com.kenvia.api.vertical;
 
+import com.kenvia.api.event.DomainEvent;
 import com.kenvia.api.tenant.TenantContext;
 
 import java.util.List;
@@ -31,4 +32,12 @@ public interface Vertical {
 
     /** Type of the vertical specific configuration persisted as JSONB on the tenant. */
     Class<?> configType();
+
+    /**
+     * Reacts to a domain event of one of the vertical's tenants (e.g. payment confirmed, order status changed),
+     * typically to notify the customer or the staff. Called by the platform inside the tenant's scope, after the
+     * event's transaction committed. Default: ignores every event.
+     */
+    default void onEvent(DomainEvent event) {
+    }
 }

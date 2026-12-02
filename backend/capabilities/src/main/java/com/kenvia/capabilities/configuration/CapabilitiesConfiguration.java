@@ -1,5 +1,6 @@
 package com.kenvia.capabilities.configuration;
 
+import com.kenvia.api.event.DomainEventPublisher;
 import com.kenvia.capabilities.core.gateway.catalog.BusinessProfileGateway;
 import com.kenvia.capabilities.core.gateway.catalog.CatalogTransactionGateway;
 import com.kenvia.capabilities.core.gateway.catalog.DeliveryFeeGateway;
@@ -61,8 +62,9 @@ public class CapabilitiesConfiguration {
     }
 
     @Bean
-    OrderUseCases orderUseCases(OrderGateway orders, CartGateway carts, CatalogTransactionGateway tx, Clock clock,
+    OrderUseCases orderUseCases(OrderGateway orders, CartGateway carts, CatalogTransactionGateway tx,
+                                DomainEventPublisher events, Clock clock,
                                 @Value("${kenvia.ordering.cart-ttl:12h}") Duration cartTtl) {
-        return new OrderUseCases(orders, carts, tx, clock, cartTtl);
+        return new OrderUseCases(orders, carts, tx, events, clock, cartTtl);
     }
 }

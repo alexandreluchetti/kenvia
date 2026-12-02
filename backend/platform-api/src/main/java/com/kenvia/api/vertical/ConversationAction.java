@@ -33,4 +33,15 @@ public sealed interface ConversationAction {
             Objects.requireNonNull(message, "message");
         }
     }
+
+    /**
+     * Sends {@code text} to the customer as a separate message, right after the turn's reply and verbatim (the LLM
+     * never sees or rewrites it), e.g. a Pix "copia e cola" code the customer must copy exactly.
+     */
+    record SendToCustomer(String text) implements ConversationAction {
+
+        public SendToCustomer {
+            Objects.requireNonNull(text, "text");
+        }
+    }
 }
