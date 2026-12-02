@@ -92,4 +92,10 @@ public class JdbcConversationGateway implements ConversationGateway {
         jdbc.sql("update conversations set pending_since = null, debounce_until = null where id = :id")
                 .param("id", conversationId).update();
     }
+
+    @Override
+    public void updateBotStatus(UUID conversationId, BotStatus status) {
+        jdbc.sql("update conversations set bot_status = :status where id = :id")
+                .param("status", status.name()).param("id", conversationId).update();
+    }
 }

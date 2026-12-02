@@ -19,7 +19,7 @@ class AdminConversationResponderTest {
 
     @Test
     void historyStartsWithTheUserAndMergesConsecutiveTurns() {
-        List<LlmMessage> history = AdminConversationResponder.toHistory(List.of(
+        List<LlmMessage> history = AgentConversationResponder.toHistory(List.of(
                 outbound("Olá! (resposta antiga do bot)"),
                 inbound("Hoje: frango assado"),
                 inbound("P R$18, M R$22"),

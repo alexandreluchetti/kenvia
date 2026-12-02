@@ -2,6 +2,7 @@ package com.kenvia.platform.configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kenvia.platform.configuration.properties.ConversationProperties;
+import com.kenvia.platform.configuration.properties.LlmProperties;
 import com.kenvia.platform.configuration.properties.MessagingProperties;
 import com.kenvia.platform.core.domain.messaging.DebouncePolicy;
 import com.kenvia.platform.core.gateway.AdminPhoneGateway;
@@ -17,7 +18,11 @@ import com.kenvia.platform.core.gateway.TransactionGateway;
 import com.kenvia.platform.core.gateway.WebhookReceiptGateway;
 import com.kenvia.platform.core.usecase.messaging.ConnectMessagingChannelUseCase;
 import com.kenvia.platform.core.usecase.messaging.ConversationResponder;
-import com.kenvia.platform.core.usecase.messaging.EchoConversationResponder;
+import com.kenvia.platform.core.usecase.messaging.CustomerConversationResponder;
+import com.kenvia.platform.core.usecase.messaging.OutboundMessageSender;
+import com.kenvia.platform.core.usecase.messaging.StaffNotifier;
+import com.kenvia.platform.core.usecase.agent.AgentRunner;
+import com.kenvia.platform.core.gateway.VerticalRegistryGateway;
 import com.kenvia.platform.core.usecase.messaging.ProcessDueConversationsUseCase;
 import com.kenvia.platform.core.usecase.messaging.ReceiveWebhookMessageUseCase;
 import com.kenvia.platform.core.usecase.messaging.RegisterInboundMessageUseCase;
@@ -119,10 +124,26 @@ public class MessagingConfiguration {
         return new DebouncePolicy(properties.debounce().window(), properties.debounce().maxWait());
     }
 
-    /** Customer-facing responder. Phase 1: echo bot. Phase 3 replaces it with the AI attendant. */
+    @Bean
+    OutboundMessageSender outboundMessageSender(MessageGateway messages, MessageEventPublisherGateway publisher,
+                                                TransactionGateway tx, Clock clock) {
+        return new OutboundMessageSender(messages, publisher, tx, clock);
+    }
+
+    @Bean
+    StaffNotifier staffNotifier(AdminPhoneGateway adminPhones, ConversationGateway conversations,
+                                OutboundMessageSender sender, TransactionGateway tx, Clock clock) {
+        return new StaffNotifier(adminPhones, conversations, sender, tx, clock);
+    }
+
+    /** Customer-facing responder: the AI attendant (vertical prompt + customer tools). */
     @Bean(CUSTOMER_RESPONDER)
-    ConversationResponder customerResponder() {
-        return new EchoConversationResponder();
+    ConversationResponder customerResponder(TenantGateway tenants, VerticalRegistryGateway verticals,
+                                            MessageGateway messages, AgentRunner agentRunner,
+                                            LlmProperties llmProperties, ConversationGateway conversations,
+                                            StaffNotifier staff, TransactionGateway tx) {
+        return new CustomerConversationResponder(tenants, verticals, messages, agentRunner,
+                llmProperties.historyMessages(), conversations, staff, tx);
     }
 
     @Bean
@@ -149,14 +170,14 @@ public class MessagingConfiguration {
     @Bean
     ProcessDueConversationsUseCase processDueConversationsUseCase(ConversationGateway conversations,
                                                                   MessageGateway messages,
-                                                                  MessageEventPublisherGateway publisher,
+                                                                  OutboundMessageSender sender,
                                                                   @Qualifier(CUSTOMER_RESPONDER)
                                                                   ConversationResponder customerResponder,
                                                                   AdminConversationResponder adminResponder,
                                                                   AdminPhoneGateway adminPhones,
                                                                   TransactionGateway tx, Clock clock,
                                                                   ConversationProperties properties) {
-        return new ProcessDueConversationsUseCase(conversations, messages, publisher, customerResponder,
+        return new ProcessDueConversationsUseCase(conversations, messages, sender, customerResponder,
                 adminResponder, adminPhones, tx, clock, properties.debounce().batchSize(),
                 properties.debounce().retryDelay());
     }

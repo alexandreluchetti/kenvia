@@ -6,8 +6,9 @@ Plataforma SaaS multi-tenant de atendimento automatizado via WhatsApp. A primeir
 
 - **Fase 0 (Fundação): concluída** e mesclada em `dev`.
 - **Fase 1 (Mensageria): concluída** e mesclada em `dev`. Ainda falta o teste manual com um número real (ver "Teste manual do eco").
-- **Fase 2 (Cadastro e cardápio): implementada** na branch `feature/phase-2-catalog`, aguardando revisão. Testada com o Claude real em 2026-12-01 pelo webhook simulado (proposta, `ok` e cardápio salvo com `source: WHATSAPP`). Falta só o teste com um celular de verdade.
-- **Próxima: Fase 3 (Agente de atendimento).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
+- **Fase 2 (Cadastro e cardápio): concluída** e mesclada em `dev`. Testada com o Claude real em 2026-12-01 pelo webhook simulado. Falta só o teste com um celular de verdade.
+- **Fase 3 (Agente de atendimento): implementada** na branch `feature/phase-3-customer-agent`, aguardando revisão. Falta o teste manual com o Claude real (ver "Teste manual do atendimento").
+- **Próxima: Fase 4 (Pedidos, pagamentos e notificações).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
 
 ## Comandos
 
@@ -46,7 +47,17 @@ Cada mensagem gera chamadas pagas ao Claude.
 3. Desse celular, mande para o número do bot: `Hoje: frango assado, bife acebolado. P R$18, M R$22, G R$26`. A resposta é o resumo interpretado, e nada é salvo ainda.
 4. Responda `ok`. O bot confirma, e `GET /api/catalog/menus/{hoje}` traz o cardápio com `source: WHATSAPP`.
 
-**Sem um segundo celular:** `infra/scripts/simulate-admin-message.ps1 "<texto>"` envia o webhook da Evolution como se o número admin `5511988887777` (do tenant `marmitaria-teste`) tivesse escrito. O app segue o fluxo real (debounce, agente admin, Claude) e o script mostra a resposta lida do banco. O envio ao WhatsApp fica `FAILED` se o canal não estiver conectado, e isso é esperado. No PowerShell, escape o `$` dos preços: ``R`$18``.
+**Sem um segundo celular:** `infra/scripts/simulate-message.ps1 -Admin "<texto>"` envia o webhook da Evolution como se o número admin `5511988887777` (do tenant `marmitaria-teste`) tivesse escrito. O app segue o fluxo real (debounce, agente admin, Claude) e o script mostra a resposta lida do banco. O envio ao WhatsApp fica `FAILED` se o canal não estiver conectado, e isso é esperado. No PowerShell, escape o `$` dos preços: ``R`$18``.
+
+### Teste manual do atendimento (Fase 3)
+
+Cada mensagem gera chamadas pagas ao Claude. Sem `-Admin`, o script fala como o cliente fictício `5521900000001` (troque com `-Phone`).
+
+1. Como owner, configure o estabelecimento (`PUT /api/catalog/profile` com horários que incluam agora e `paymentMethods`) e as taxas (`PUT /api/catalog/delivery-fees`).
+2. Garanta o cardápio de hoje (pelo agente admin ou `PUT /api/catalog/menus/{hoje}`).
+3. Converse: `.\infra\scripts\simulate-message.ps1 "oi, qual o cardápio?"`, depois peça pratos, passe endereço e forma de pagamento, peça o resumo e responda `sim`.
+4. `GET /api/orders` traz o pedido, com o total calculado pelo código.
+5. Pedir "um atendente" pausa o bot nessa conversa e avisa os números admin. Para retomar (até a Fase 5): `update conversations set bot_status = 'ACTIVE' where customer_phone = '…'`.
 
 ## Fluxo de branches e PRs
 
@@ -60,13 +71,14 @@ Cada mensagem gera chamadas pagas ao Claude.
 
 ```
 backend/            Maven multi-módulo (Spring Boot 3.5.x, Java 21), pacote base com.kenvia
-  platform-api/     contratos Java puros: Vertical, ToolDefinition, TenantContext, TenantContextHolder, DomainEvent
-  platform/         servidor genérico (tenants, usuários, auth/JWT, RLS…); NÃO conhece nichos
-  capabilities/     blocos reutilizáveis: catalog (Fase 2); ordering vem na Fase 3/4
-  vertical-restaurant/  RestaurantVertical: prompt e tools do agente admin (cardápio); atendente na Fase 3
+  platform-api/     contratos Java puros: Vertical, ToolDefinition, ToolResult/ConversationAction, TenantContext, TenantContextHolder
+  platform/         servidor genérico (tenants, usuários, auth/JWT, RLS, mensageria, agentes LLM); NÃO conhece nichos
+  capabilities/     blocos reutilizáveis: catalog (Fase 2) e ordering (carrinho e pedidos, Fase 3)
+  vertical-restaurant/  RestaurantVertical: prompts e tools do atendente e do agente admin; regras em RestaurantOrdering
   app/              ÚNICO deployável: KenviaApplication, application*.yml, Dockerfile em backend/, testes E2E e ArchUnit
 infra/              docker-compose.yml, postgres/init (cria o papel kenvia_app e o banco evolution)
-docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 multi-tenancy RLS · 0004 pipeline de mensagens · 0005 LLM e agente administrativo
+infra/scripts/      simulate-message.ps1: simula mensagens de cliente ou admin pelo webhook, sem celular
+docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 multi-tenancy RLS · 0004 pipeline de mensagens · 0005 LLM e agente administrativo · 0006 interface de verticais · 0007 carrinho, pedido e atendente
 .github/workflows/  CI (mvn verify)
 ```
 
@@ -100,7 +112,7 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
   - Header `X-Correlation-Id` e MDC (`tenantId`, `userId`, `correlationId`).
   - Actuator: `/actuator/health` (com probes) e `/actuator/info`.
   - Logs ECS em JSON no perfil `prod`.
-- **Testes:** 136 no total (o detalhamento por fase está abaixo).
+- **Testes:** 163 no total, todos passando (o detalhamento por fase está abaixo).
 
 ## O que existe (Fase 1, ADR 0004)
 
@@ -111,7 +123,7 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
 - **Conversas e mensagens:** tabelas `conversations` e `messages` (com RLS).
   - O debounce fica no banco: `debounce_until` e `pending_since` na conversa, `processed_at` na mensagem.
   - O scheduler usa `FOR UPDATE SKIP LOCKED`.
-- **Respondedor:** o "cérebro" é o `ConversationResponder`, hoje o `EchoConversationResponder`. Na Fase 3 entra a IA atrás da mesma interface. Bot pausado (`bot_status = PAUSED`) só persiste.
+- **Respondedor:** o "cérebro" é o `ConversationResponder`. O eco da Fase 1 virou utilitário de teste; desde a Fase 3 os clientes falam com o `CustomerConversationResponder`. Bot pausado (`bot_status = PAUSED`) só persiste.
 - **Saída:**
   - `messages.outbound` é consumido e o envio sai pelo `MessagingGateway`.
   - A implementação é a `EvolutionMessagingGateway`, com `delay` para mostrar "digitando".
@@ -163,18 +175,53 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
   - Contrato do adaptador Claude contra um stub HTTP.
   - E2E: fluxo admin completo via WhatsApp e API do catalog, com papéis e RLS. Nos ITs, o LLM é o `ScriptedLlmGateway`.
 
+## O que existe (Fase 3, ADRs 0006 e 0007)
+
+- **Capability `ordering`** (`capabilities`):
+  - **Tabelas:** `carts` (um por conversa, itens em JSONB com o preço do cardápio, expira em `kenvia.ordering.cart-ttl` = 12 h) e `orders` (número sequencial por tenant via advisory lock), com RLS.
+  - **Totais** calculados em `Cart`, em centavos. Bairro fora da tabela: taxa `TO_CONFIRM`, fora do total.
+  - O pedido nasce `CONFIRMED`. O pagamento nasce `PAY_ON_DELIVERY` ou `PENDING` (Pix ou link de cartão).
+  - **API:** `GET /api/orders?date=` (owner e atendente).
+- **Atendente** (`CustomerConversationResponder`, agente `customer` em `llm_usage`):
+  - Compartilha o `AgentConversationResponder` com o agente admin.
+  - Executa os `ConversationAction` das tools: `HandOffToHuman` pausa o bot e avisa os números admin (`StaffNotifier`); `NotifyStaff` só avisa.
+  - O envio de mensagens do bot passa pelo `OutboundMessageSender`.
+- **Contratos (`platform-api`):**
+  - `ToolResult.actions` com `ConversationAction` (selado);
+  - `ToolContext.customerName` e `ToolContext.latestMessageAt`;
+  - `AgentRunner.Result.actions`.
+- **Vertical restaurante:**
+  - Tools: `get_business_info`, `get_today_menu`, `add_to_cart`, `update_cart_item`, `remove_from_cart`, `view_cart`, `set_delivery_address`, `get_delivery_fee`, `set_payment_method`, `confirm_order` e `request_human`.
+  - Regras por código em `RestaurantOrdering`:
+    - horário de funcionamento;
+    - só itens e opções do cardápio de hoje;
+    - formas de pagamento aceitas e troco suficiente;
+    - o `confirm_order` exige que a versão atual do carrinho tenha sido mostrada (`view_cart`) **antes** da mensagem que confirma, e um "sim" explícito;
+    - um "sim" repetido devolve o mesmo pedido.
+  - Textos com valores gerados por `OrderText`.
+  - Sem cardápio hoje com a loja aberta: passa para humano.
+- **Ajuste da Fase 2:** o `confirm_menu` devolve a confirmação gerada por código, e o prompt admin manda repassá-la sem reescrever preços.
+- **Testes:**
+  - Unitários: `Cart`, tools de cliente com loja em memória e relógio controlado, `AgentRunner` (ações), responder e `StaffNotifier`.
+  - E2E: conversa completa via WhatsApp → pedido de R$ 49,00 calculado pelo código; loja fechada; pedido de humano (pausa e aviso ao dono).
+  - Guarda de RLS: toda tabela com `tenant_id` precisa de RLS `ENABLE` + `FORCE` e política.
+  - O `ScriptedLlmGateway` faz o papel dos dois agentes por palavras-chave. Mensagens sem palavra-chave viram eco, o que mantém os testes do pipeline.
+
 ## Pendências e observações para as próximas fases
 
-- **Fase 3:**
-  - O respondedor de clientes passa a usar o `AgentRunner`, com `vertical.systemPrompt()` e `customerTools()`. Troque o bean `customerResponder` (`MessagingConfiguration`).
-  - O carrinho entra em `capabilities/ordering`.
-  - `BusinessProfile.isOpenAt` e `DeliveryFeeUseCases.find` já existem para as regras de horário e de taxa.
+- **Fase 4:**
+  - Máquina de estados do pedido.
+  - `create_payment` (Pix e link via `PaymentProvider`) e webhook de pagamento.
+  - Avisar o dono a cada pedido confirmado (o `StaffNotifier` já existe).
+- **Fase 3, limitações conhecidas:**
+  - Só entrega; retirada no balcão não existe.
+  - O aviso ao admin abre uma conversa com o número como foi cadastrado. Se o WhatsApp entregar o número sem o 9º dígito, ficam duas conversas para a mesma pessoa.
+  - Retomar o bot depois de um handoff é manual até a Fase 5.
 - **Ainda não dá para fazer pelo WhatsApp:** atualizar taxas, abrir ou fechar a loja, pausar o bot e consultar pedidos do dia. O agente admin diz que ainda não está disponível. Isso entra nas Fases 4 e 5, e pelo painel antes.
 - **Fase 5:**
   - Notificar o painel em tempo real (mensagens com bot pausado, todas as mensagens).
   - Endpoints para assumir e devolver a conversa (`bot_status`).
 - **Saída sem outbox:** gravar a mensagem e depois publicar (ver ADR 0004). Avaliar um outbox se houver perda.
 - **Retenção (LGPD):** a limpeza de `webhook_receipts` e de mensagens antigas por tenant ainda não existe.
-- **Spring AI vs. abstração própria** para o `LlmGateway`: decidir na Fase 3 (ponto em aberto).
 - **Infra AWS** (MSK vs. alternativas): ponto em aberto.
 - **Bypass de RLS:** `app.bypass_rls` é uma variável de sessão que a aplicação pode definir. O RLS protege contra bugs de filtro, não contra uma aplicação comprometida.

@@ -1,6 +1,7 @@
 package com.kenvia.platform.core.usecase.agent;
 
 import com.kenvia.api.tenant.TenantContext;
+import com.kenvia.api.vertical.ConversationAction;
 import com.kenvia.api.vertical.ToolContext;
 import com.kenvia.api.vertical.ToolDefinition;
 import com.kenvia.api.vertical.ToolResult;
@@ -86,6 +87,36 @@ class AgentRunnerTest {
     }
 
     @Test
+    void sideEffectsRequestedByToolsAreReturnedToTheCaller() {
+        ToolDefinition handOff = new ToolDefinition("request_human", "hand off", "{}", (ctx, args) ->
+                ToolResult.ok("ok", new ConversationAction.HandOffToHuman("pediu uma pessoa")));
+        AgentRunner runner = runner(scripted(
+                reply("", LlmStop.TOOL_USE, new LlmToolCall("h", "request_human", Map.of())),
+                reply("Já chamei alguém da equipe.", LlmStop.END_TURN)));
+
+        AgentRunner.Result result = runner.run(request(List.of(handOff)));
+
+        assertThat(result.actions()).containsExactly(new ConversationAction.HandOffToHuman("pediu uma pessoa"));
+        assertThat(seenContextName()).isNull();
+    }
+
+    @Test
+    void toolsSeeWhoIsTalkingAndWhenTheTurnArrived() {
+        AgentRunner runner = runner(scripted(
+                reply("", LlmStop.TOOL_USE, new LlmToolCall("call-1", "echo_tool", Map.of("value", "x"))),
+                reply("ok", LlmStop.END_TURN)));
+
+        runner.run(request(List.of(echoTool())));
+
+        assertThat(seenContext.get().customerName()).isEqualTo("Ana");
+        assertThat(seenContext.get().latestMessageAt()).isEqualTo(Instant.EPOCH);
+    }
+
+    private String seenContextName() {
+        return seenContext.get() == null ? null : seenContext.get().customerName();
+    }
+
+    @Test
     void refusalUsesFallbackText() {
         AgentRunner runner = runner(scripted(reply("", LlmStop.REFUSAL)));
 
@@ -125,8 +156,8 @@ class AgentRunnerTest {
     }
 
     private AgentRunner.Request request(List<ToolDefinition> tools) {
-        return new AgentRunner.Request(tenant, UUID.randomUUID(), "5511999990000", "admin", "system",
-                List.of(new LlmMessage(LlmMessage.Role.USER, "Oi")), tools, "Oi");
+        return new AgentRunner.Request(tenant, UUID.randomUUID(), "5511999990000", "Ana", "admin", "system",
+                List.of(new LlmMessage(LlmMessage.Role.USER, "Oi")), tools, "Oi", Instant.EPOCH);
     }
 
     private ToolDefinition echoTool() {

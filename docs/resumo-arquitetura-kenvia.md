@@ -209,7 +209,7 @@ Desenvolvimento assistido por Claude Code, uma fase por vez, com revisão ao fin
 ## 10. Pontos em aberto
 
 1. Infraestrutura de produção na AWS (MSK vs. Kafka autogerenciado vs. alternativa como SQS no MVP).
-2. Spring AI vs. abstração própria para o `LlmGateway`.
+2. ~~Spring AI vs. abstração própria para o `LlmGateway`.~~ Decidido: abstração própria com o SDK oficial da Anthropic (ADR 0005).
 3. Estratégia de impressão automática (agente local, ex.: QZ Tray).
 4. Momento da migração para a WhatsApp Cloud API oficial.
 5. Próximas verticais após restaurante.

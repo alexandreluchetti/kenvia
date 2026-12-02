@@ -21,6 +21,35 @@ final class ToolArgs {
         return value == null ? null : String.valueOf(value).strip();
     }
 
+    /** Whole number argument (accepts 2, 2.0 and "2"); null when absent. */
+    static Integer integer(Map<String, Object> args, String name) {
+        Object value = args.get(name);
+        if (value == null || (value instanceof String s && s.isBlank())) {
+            return null;
+        }
+        try {
+            BigDecimal number = value instanceof Number n ? new BigDecimal(n.toString())
+                    : new BigDecimal(String.valueOf(value).strip());
+            return number.intValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new CatalogValidationException("Número inválido em " + name + ": " + value);
+        }
+    }
+
+    static boolean bool(Map<String, Object> args, String name) {
+        Object value = args.get(name);
+        return value instanceof Boolean b ? b : value != null && Boolean.parseBoolean(String.valueOf(value).strip());
+    }
+
+    /** Amount in reais (number or "R$ 50,00") converted to cents; null when absent. */
+    static Long cents(Map<String, Object> args, String name) {
+        Object value = args.get(name);
+        if (value == null || (value instanceof String s && s.isBlank())) {
+            return null;
+        }
+        return Money.cents(price(value));
+    }
+
     static LocalDate date(Map<String, Object> args, String name, LocalDate fallback) {
         String value = string(args, name);
         if (value == null || value.isEmpty()) {

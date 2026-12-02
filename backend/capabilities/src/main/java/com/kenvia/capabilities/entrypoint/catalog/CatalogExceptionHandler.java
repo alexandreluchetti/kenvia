@@ -1,5 +1,6 @@
 package com.kenvia.capabilities.entrypoint.catalog;
 
+import com.kenvia.capabilities.entrypoint.ordering.OrderController;
 import com.kenvia.capabilities.core.exception.CatalogException;
 import com.kenvia.capabilities.core.exception.CatalogForbiddenException;
 import com.kenvia.capabilities.core.exception.CatalogNotFoundException;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Maps catalog business errors to problem details (pt-BR messages). */
-@RestControllerAdvice(basePackageClasses = CatalogController.class)
+@RestControllerAdvice(basePackageClasses = {CatalogController.class, OrderController.class})
 public class CatalogExceptionHandler {
 
     @ExceptionHandler(CatalogException.class)
