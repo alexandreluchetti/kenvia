@@ -2,21 +2,29 @@ package com.kenvia.capabilities.entrypoint.ordering;
 
 import com.kenvia.capabilities.core.domain.ordering.CartItem;
 import com.kenvia.capabilities.core.domain.ordering.Order;
+import com.kenvia.capabilities.core.domain.ordering.OrderEvent;
+import com.kenvia.capabilities.core.domain.ordering.OrderStatus;
+import com.kenvia.capabilities.core.domain.ordering.PaymentStatus;
+import com.kenvia.capabilities.core.exception.CatalogValidationException;
 import com.kenvia.capabilities.core.usecase.catalog.BusinessProfileUseCases;
 import com.kenvia.capabilities.core.usecase.ordering.OrderUseCases;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.security.Principal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** Orders of the day (read-only until the panel/kanban of Phase 5). Owners and attendants of the tenant. */
+/** Orders of the day, their history and lifecycle changes (ADR 0008). Owners and attendants of the tenant. */
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
@@ -60,5 +68,54 @@ public class OrderController {
                                LocalDate date) {
         LocalDate day = date != null ? date : profiles.today();
         return orders.listForDay(day, profiles.get().timezone()).stream().map(OrderDto::from).toList();
+    }
+
+    public record EventDto(String kind, String from, String to, String actor, Instant at) {
+
+        static EventDto from(OrderEvent e) {
+            return new EventDto(e.kind().name(), e.from(), e.to(), e.actor(), e.createdAt());
+        }
+    }
+
+    public record OrderDetailDto(OrderDto order, List<EventDto> history) {
+    }
+
+    public record StatusChange(String status) {
+    }
+
+    public record PaymentStatusChange(String paymentStatus) {
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('TENANT_OWNER','TENANT_ATTENDANT')")
+    public OrderDetailDto get(@PathVariable UUID id) {
+        return new OrderDetailDto(OrderDto.from(orders.get(id)),
+                orders.history(id).stream().map(EventDto::from).toList());
+    }
+
+    /** Moves the order in its lifecycle (e.g. PREPARING, OUT_FOR_DELIVERY); the customer is notified. */
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('TENANT_OWNER','TENANT_ATTENDANT')")
+    public OrderDto changeStatus(@PathVariable UUID id, @RequestBody StatusChange body, Principal principal) {
+        OrderStatus status = parse(OrderStatus.class, body == null ? null : body.status(), "status");
+        return OrderDto.from(orders.changeStatus(id, status, OrderUseCases.user(principal.getName())));
+    }
+
+    /** E.g. PAID when the delivery person received cash, or PAY_ON_DELIVERY when the customer gave up on Pix. */
+    @PatchMapping("/{id}/payment-status")
+    @PreAuthorize("hasAnyRole('TENANT_OWNER','TENANT_ATTENDANT')")
+    public OrderDto changePaymentStatus(@PathVariable UUID id, @RequestBody PaymentStatusChange body,
+                                        Principal principal) {
+        PaymentStatus status = parse(PaymentStatus.class, body == null ? null : body.paymentStatus(),
+                "paymentStatus");
+        return OrderDto.from(orders.changePaymentStatus(id, status, OrderUseCases.user(principal.getName())));
+    }
+
+    private static <E extends Enum<E>> E parse(Class<E> type, String value, String field) {
+        try {
+            return Enum.valueOf(type, value == null ? "" : value.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new CatalogValidationException("Valor inválido para " + field + ": " + value + ".");
+        }
     }
 }

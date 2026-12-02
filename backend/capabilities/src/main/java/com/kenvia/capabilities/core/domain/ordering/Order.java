@@ -42,4 +42,19 @@ public record Order(UUID id, UUID tenantId, int number, UUID conversationId, Str
                 cart.customerName(), cart.items(), cart.address(), cart.feeStatus(), cart.subtotalCents(),
                 cart.deliveryFeeCents(), cart.totalCents(), cart.payment(), OrderStatus.CONFIRMED, paymentStatus, now);
     }
+
+    public Order withStatus(OrderStatus newStatus) {
+        return new Order(id, tenantId, number, conversationId, customerPhone, customerName, items, address, feeStatus,
+                subtotalCents, deliveryFeeCents, totalCents, payment, newStatus, paymentStatus, createdAt);
+    }
+
+    public Order withPaymentStatus(PaymentStatus newStatus) {
+        return new Order(id, tenantId, number, conversationId, customerPhone, customerName, items, address, feeStatus,
+                subtotalCents, deliveryFeeCents, totalCents, payment, status, newStatus, createdAt);
+    }
+
+    /** Paid online (Pix or card link), as opposed to cash or card machine on delivery. */
+    public boolean paysOnline() {
+        return payment.method() != PaymentMethod.PAY_ON_DELIVERY;
+    }
 }

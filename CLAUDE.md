@@ -7,8 +7,9 @@ Plataforma SaaS multi-tenant de atendimento automatizado via WhatsApp. A primeir
 - **Fase 0 (Fundação): concluída** e mesclada em `dev`.
 - **Fase 1 (Mensageria): concluída** e mesclada em `dev`. Ainda falta o teste manual com um número real (ver "Teste manual do eco").
 - **Fase 2 (Cadastro e cardápio): concluída** e mesclada em `dev`. Testada com o Claude real em 2026-12-01 pelo webhook simulado. Falta só o teste com um celular de verdade.
-- **Fase 3 (Agente de atendimento): implementada** na branch `feature/phase-3-customer-agent`, aguardando revisão. Falta o teste manual com o Claude real (ver "Teste manual do atendimento").
-- **Próxima: Fase 4 (Pedidos, pagamentos e notificações).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
+- **Fase 3 (Agente de atendimento): concluída** e mesclada em `dev`. Falta o teste manual com o Claude real (ver "Teste manual do atendimento").
+- **Fase 4 (Pedidos, pagamentos e notificações): implementada** na branch `feature/phase-4-orders-payments`, aguardando revisão. Falta o teste com o sandbox real do Mercado Pago (ver "Teste manual do pagamento").
+- **Próxima: Fase 5 (Painel).** Trabalhar uma fase por vez. Ao fim de cada fase: rodar os testes, atualizar este arquivo e `/docs`, e parar para revisão.
 
 ## Comandos
 
@@ -59,6 +60,18 @@ Cada mensagem gera chamadas pagas ao Claude. Sem `-Admin`, o script fala como o 
 4. `GET /api/orders` traz o pedido, com o total calculado pelo código.
 5. Pedir "um atendente" pausa o bot nessa conversa e avisa os números admin. Para retomar (até a Fase 5): `update conversations set bot_status = 'ACTIVE' where customer_phone = '…'`.
 
+### Teste manual do pagamento (Fase 4)
+
+Use só credenciais de **teste** do Mercado Pago. Elas vão no `infra/.env`, nunca no chat nem em arquivo versionado.
+
+1. No painel do Mercado Pago (Suas integrações > aplicação > Credenciais de teste), copie o access token para `MERCADOPAGO_ACCESS_TOKEN`.
+2. Para o status mudar sozinho, o Mercado Pago precisa alcançar o app: abra um túnel para a porta do app (por exemplo, `cloudflared tunnel --url http://localhost:8082` ou `ngrok http 8082`) e coloque a URL em `KENVIA_PAYMENT_WEBHOOK_BASE_URL`. Opcional: configure o webhook no painel e copie a assinatura secreta para `MERCADOPAGO_WEBHOOK_SECRET`.
+3. Reconstrua e suba o app. Com o perfil aceitando `PIX`, faça um pedido pelo `simulate-message.ps1` escolhendo Pix e responda `sim`. As duas últimas mensagens do bot são o texto do Pix e o código.
+4. Pague em sandbox (a cobrança aparece em `payment_charges`), ou use o link de cartão com um cartão de teste do Mercado Pago. O webhook marca o pedido como `PAID` (`GET /api/orders/{id}`), e o cliente e o número admin recebem o aviso.
+5. Mude o status com `PATCH /api/orders/{id}/status` (`PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`). O cliente recebe cada aviso.
+
+Sem token, o pedido é confirmado assim mesmo, e o dono recebe "não consegui gerar o pagamento online".
+
 ## Fluxo de branches e PRs
 
 - `main`: produção/estável. **Só recebe PR vindo de `dev`.**
@@ -71,14 +84,14 @@ Cada mensagem gera chamadas pagas ao Claude. Sem `-Admin`, o script fala como o 
 
 ```
 backend/            Maven multi-módulo (Spring Boot 3.5.x, Java 21), pacote base com.kenvia
-  platform-api/     contratos Java puros: Vertical, ToolDefinition, ToolResult/ConversationAction, TenantContext, TenantContextHolder
+  platform-api/     contratos Java puros: Vertical, ToolDefinition, ToolResult/ConversationAction, TenantContext(Holder), PaymentPort, DomainEventPublisher, ConversationNotifier
   platform/         servidor genérico (tenants, usuários, auth/JWT, RLS, mensageria, agentes LLM); NÃO conhece nichos
   capabilities/     blocos reutilizáveis: catalog (Fase 2) e ordering (carrinho e pedidos, Fase 3)
   vertical-restaurant/  RestaurantVertical: prompts e tools do atendente e do agente admin; regras em RestaurantOrdering
   app/              ÚNICO deployável: KenviaApplication, application*.yml, Dockerfile em backend/, testes E2E e ArchUnit
 infra/              docker-compose.yml, postgres/init (cria o papel kenvia_app e o banco evolution)
 infra/scripts/      simulate-message.ps1: simula mensagens de cliente ou admin pelo webhook, sem celular
-docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 multi-tenancy RLS · 0004 pipeline de mensagens · 0005 LLM e agente administrativo · 0006 interface de verticais · 0007 carrinho, pedido e atendente
+docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 multi-tenancy RLS · 0004 pipeline de mensagens · 0005 LLM e agente administrativo · 0006 interface de verticais · 0007 carrinho, pedido e atendente · 0008 pedidos, pagamentos e notificações
 .github/workflows/  CI (mvn verify)
 ```
 
@@ -112,7 +125,7 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
   - Header `X-Correlation-Id` e MDC (`tenantId`, `userId`, `correlationId`).
   - Actuator: `/actuator/health` (com probes) e `/actuator/info`.
   - Logs ECS em JSON no perfil `prod`.
-- **Testes:** 163 no total, todos passando (o detalhamento por fase está abaixo).
+- **Testes:** 186 no total, todos passando (o detalhamento por fase está abaixo).
 
 ## O que existe (Fase 1, ADR 0004)
 
@@ -207,17 +220,51 @@ docs/adr/           0001 monólito modular · 0002 clean architecture · 0003 mu
   - Guarda de RLS: toda tabela com `tenant_id` precisa de RLS `ENABLE` + `FORCE` e política.
   - O `ScriptedLlmGateway` faz o papel dos dois agentes por palavras-chave. Mensagens sem palavra-chave viram eco, o que mantém os testes do pipeline.
 
+## O que existe (Fase 4, ADR 0008)
+
+- **Ciclo do pedido** (`ordering`):
+  - transições nos enums `OrderStatus` e `PaymentStatus`, gravadas por compare-and-set (corrida: `409`);
+  - histórico em `order_events` (com RLS), com ator `customer`, `payment` ou `user:<id>`;
+  - eventos `OrderStatusChanged` e `OrderPaymentChanged`, publicados depois do commit.
+  - **API:** `GET /api/orders/{id}` (pedido e histórico), `PATCH /api/orders/{id}/status` e `PATCH /api/orders/{id}/payment-status`, para owner e atendente.
+- **Contratos (`platform-api`):**
+  - `PaymentPort`, `ChargeRequest`, `PaymentCharge`, `PaymentUnavailableException`;
+  - eventos: `DomainEventPublisher`, `PaymentStatusChanged`, `Vertical.onEvent`;
+  - `ConversationNotifier`;
+  - `ConversationAction.SendToCustomer`.
+  - `ConversationResponder.respond` agora devolve a lista ordenada de mensagens do turno.
+- **Pagamentos (`platform`):**
+  - `PaymentProviderGateway`, com as implementações `MercadoPagoPaymentGateway` (Pix por `/v1/payments`, cartão por `/checkout/preferences`) e `UnconfiguredPaymentGateway` (sem token);
+  - tabela `payment_charges` (com RLS);
+  - `ChargeCustomerUseCase`, idempotente: reusa a cobrança ainda pagável.
+- **Webhook** `POST /webhooks/mercadopago?token=…` (`ProcessPaymentNotificationUseCase`):
+  - valida o `x-signature` quando há segredo;
+  - lê o pagamento na API do Mercado Pago, que é a fonte da verdade;
+  - recusa valor divergente;
+  - é idempotente por estado.
+- **Eventos:** o `VerticalEventDispatcher` entrega cada evento à vertical do tenant, de forma síncrona e no escopo dele. Uma falha é só registrada no log.
+- **Configuração `kenvia.payments.*`:** `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `KENVIA_PAYMENT_WEBHOOK_BASE_URL` e `KENVIA_PAYMENT_WEBHOOK_TOKEN` (o padrão é o token do webhook de mensagens). Expiração: Pix 30 min, link 2 h.
+- **Vertical restaurante** (`RestaurantPayments`, `PaymentText`):
+  - o `confirm_order` avisa o dono com o resumo e, para Pix ou cartão com taxa conhecida, manda o Pix (texto e código sozinho) ou o link logo depois da confirmação;
+  - taxa a confirmar: não há cobrança automática;
+  - tool `create_payment`: reenvia ou gera de novo a cobrança;
+  - `onEvent`: pagamento confirmado ou falho avisa o cliente e o dono; mudança de status pela equipe avisa o cliente.
+- **Testes:**
+  - unitários de pagamento (8), contrato do Mercado Pago (5), assinatura (2), tools e eventos da vertical (6 novos);
+  - E2E `PixPaymentOverWhatsAppIntegrationTest`: pedido Pix pelo WhatsApp, aviso ao dono, webhook (antes de pagar, token errado, pago, duplicado), `PAID`, avisos, mudanças de status e histórico, isolamento das tabelas novas. Nos ITs, o Mercado Pago é o `FakePaymentProvider`.
+
 ## Pendências e observações para as próximas fases
 
-- **Fase 4:**
-  - Máquina de estados do pedido.
-  - `create_payment` (Pix e link via `PaymentProvider`) e webhook de pagamento.
-  - Avisar o dono a cada pedido confirmado (o `StaffNotifier` já existe).
+- **Fase 4, limitações conhecidas:**
+  - Uma conta Mercado Pago para a plataforma toda. Antes de produção, o dinheiro precisa cair na conta de cada restaurante: credenciais por tenant (cifradas) ou o modelo marketplace (OAuth).
+  - Valor pago divergente só vai para o log; a equipe ainda não é avisada.
+  - O e-mail do pagador do Pix é sintético (`cliente-<telefone>@example.com`).
+  - Os eventos são síncronos e em memória. Se surgirem muitos consumidores, migrar para um tópico Kafka.
 - **Fase 3, limitações conhecidas:**
   - Só entrega; retirada no balcão não existe.
   - O aviso ao admin abre uma conversa com o número como foi cadastrado. Se o WhatsApp entregar o número sem o 9º dígito, ficam duas conversas para a mesma pessoa.
   - Retomar o bot depois de um handoff é manual até a Fase 5.
-- **Ainda não dá para fazer pelo WhatsApp:** atualizar taxas, abrir ou fechar a loja, pausar o bot e consultar pedidos do dia. O agente admin diz que ainda não está disponível. Isso entra nas Fases 4 e 5, e pelo painel antes.
+- **Ainda não dá para fazer pelo WhatsApp:** atualizar taxas, abrir ou fechar a loja, pausar o bot e consultar pedidos do dia. O agente admin diz que ainda não está disponível. Isso entra na Fase 5, e pelo painel antes.
 - **Fase 5:**
   - Notificar o painel em tempo real (mensagens com bot pausado, todas as mensagens).
   - Endpoints para assumir e devolver a conversa (`bot_status`).

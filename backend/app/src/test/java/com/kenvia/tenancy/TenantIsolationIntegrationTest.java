@@ -82,7 +82,7 @@ class TenantIsolationIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(unprotected).isEmpty();
         assertThat(jdbc.queryForList("select tablename from pg_policies where schemaname = 'public'", String.class))
-                .contains("carts", "orders", "daily_menus", "conversations", "users");
+                .contains("carts", "orders", "order_events", "payment_charges", "daily_menus", "conversations", "users");
     }
 
     @Test

@@ -1,5 +1,12 @@
 package com.kenvia.vertical.restaurant.entrypoint.vertical;
 
+import com.kenvia.api.event.DomainEvent;
+import com.kenvia.api.event.DomainEventPublisher;
+import com.kenvia.capabilities.core.domain.ordering.OrderEvent;
+import com.kenvia.capabilities.core.domain.ordering.OrderStatus;
+import com.kenvia.capabilities.core.domain.ordering.PaymentStatus;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import com.kenvia.capabilities.core.domain.catalog.BusinessProfile;
 import com.kenvia.capabilities.core.domain.catalog.DeliveryFee;
 import com.kenvia.capabilities.core.domain.catalog.Menu;
@@ -27,12 +34,14 @@ import java.util.function.Supplier;
 
 /** Minimal single-tenant in-memory catalog and ordering (the capability has its own tests). */
 final class InMemoryRestaurantStore implements MenuGateway, MenuDraftGateway, BusinessProfileGateway,
-        DeliveryFeeGateway, CartGateway, OrderGateway, CatalogTransactionGateway {
+        DeliveryFeeGateway, CartGateway, OrderGateway, CatalogTransactionGateway, DomainEventPublisher {
 
     final Map<LocalDate, Menu> menus = new HashMap<>();
     final Map<String, DeliveryFee> fees = new HashMap<>();
     final Map<UUID, Cart> carts = new HashMap<>();
     final List<Order> orders = new ArrayList<>();
+    final List<OrderEvent> orderEvents = new ArrayList<>();
+    final List<DomainEvent> published = new ArrayList<>();
     private MenuDraft draft;
     private BusinessProfile profile;
 
@@ -131,5 +140,50 @@ final class InMemoryRestaurantStore implements MenuGateway, MenuDraftGateway, Bu
     @Override
     public List<Order> listCreatedBetween(UUID tenantId, Instant from, Instant to) {
         return orders.stream().filter(o -> !o.createdAt().isBefore(from) && o.createdAt().isBefore(to)).toList();
+    }
+
+    @Override
+    public Optional<Order> findById(UUID orderId) {
+        return orders.stream().filter(o -> o.id().equals(orderId)).findFirst();
+    }
+
+    @Override
+    public boolean updateStatus(UUID orderId, OrderStatus from, OrderStatus to, Instant at) {
+        return replace(orderId, o -> o.status() == from, o -> o.withStatus(to));
+    }
+
+    @Override
+    public boolean updatePaymentStatus(UUID orderId, PaymentStatus from, PaymentStatus to, Instant at) {
+        return replace(orderId, o -> o.paymentStatus() == from, o -> o.withPaymentStatus(to));
+    }
+
+    @Override
+    public void addEvent(OrderEvent event) {
+        orderEvents.add(event);
+    }
+
+    @Override
+    public List<OrderEvent> events(UUID orderId) {
+        return orderEvents.stream().filter(e -> e.orderId().equals(orderId)).toList();
+    }
+
+    /** Events published after commit (the platform would deliver them to the vertical). */
+    @Override
+    public void publish(DomainEvent event) {
+        published.add(event);
+    }
+
+    private boolean replace(UUID orderId, Predicate<Order> expected, UnaryOperator<Order> change) {
+        for (int i = 0; i < orders.size(); i++) {
+            Order order = orders.get(i);
+            if (order.id().equals(orderId)) {
+                if (!expected.test(order)) {
+                    return false;
+                }
+                orders.set(i, change.apply(order));
+                return true;
+            }
+        }
+        return false;
     }
 }

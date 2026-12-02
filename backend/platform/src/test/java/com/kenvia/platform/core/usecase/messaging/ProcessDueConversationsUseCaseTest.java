@@ -88,7 +88,7 @@ class ProcessDueConversationsUseCaseTest {
         when(messages.claimUnprocessedInbound(conversation.id(), NOW)).thenReturn(List.of(inbound(conversation, "Oi")));
         // stored with the 9th digit, WhatsApp sends without it: still the same admin
         when(adminPhones.isAdmin(tenantId, "551199990000")).thenReturn(true);
-        when(adminResponder.respond(any(), any())).thenReturn(java.util.Optional.of("Olá, chefe!"));
+        when(adminResponder.respond(any(), any())).thenReturn(List.of("Olá, chefe!"));
         when(messages.create(any())).thenAnswer(inv -> inv.getArgument(0));
 
         useCase.execute();

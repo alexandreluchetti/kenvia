@@ -1,5 +1,6 @@
 package com.kenvia.vertical.restaurant.entrypoint.vertical;
 
+import com.kenvia.api.payment.PaymentCharge;
 import com.kenvia.api.vertical.ConversationAction;
 import com.kenvia.api.vertical.ToolContext;
 import com.kenvia.api.vertical.ToolDefinition;
@@ -17,8 +18,11 @@ import com.kenvia.capabilities.core.exception.CatalogValidationException;
 import com.kenvia.capabilities.core.usecase.ordering.CartUseCases;
 import com.kenvia.vertical.restaurant.core.domain.MenuText;
 import com.kenvia.vertical.restaurant.core.domain.OrderText;
+import com.kenvia.vertical.restaurant.core.domain.PaymentText;
 import com.kenvia.vertical.restaurant.core.usecase.RestaurantOrdering;
+import com.kenvia.vertical.restaurant.core.usecase.RestaurantPayments;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,14 +45,17 @@ class RestaurantCustomerTools {
     static final String GET_DELIVERY_FEE = "get_delivery_fee";
     static final String SET_PAYMENT_METHOD = "set_payment_method";
     static final String CONFIRM_ORDER = "confirm_order";
+    static final String CREATE_PAYMENT = "create_payment";
     static final String REQUEST_HUMAN = "request_human";
 
     private static final String NO_ARGS = "{\"type\":\"object\",\"properties\":{}}";
 
     private final RestaurantOrdering ordering;
+    private final RestaurantPayments payments;
 
-    RestaurantCustomerTools(RestaurantOrdering ordering) {
+    RestaurantCustomerTools(RestaurantOrdering ordering, RestaurantPayments payments) {
         this.ordering = ordering;
+        this.payments = payments;
     }
 
     List<ToolDefinition> definitions() {
@@ -126,6 +133,12 @@ class RestaurantCustomerTools {
                         Confirma e registra o pedido. Use SOMENTE depois de mostrar o resumo do view_cart e o cliente \
                         responder confirmando explicitamente (ex.: "sim", "pode confirmar").""",
                         NO_ARGS, SafeTool.of(this::confirmOrder)),
+                new ToolDefinition(CREATE_PAYMENT,
+                        """
+                        Envia de novo os dados de pagamento online (Pix copia e cola ou link de cartão) do último \
+                        pedido do cliente. Use quando o cliente pedir o Pix/link de novo, disser que não recebeu ou \
+                        que expirou. O confirm_order já envia o pagamento automaticamente.""",
+                        NO_ARGS, SafeTool.of(this::createPayment)),
                 new ToolDefinition(REQUEST_HUMAN,
                         """
                         Passa a conversa para uma pessoa do estabelecimento e pausa o atendimento automático. Use \
@@ -264,13 +277,50 @@ class RestaurantCustomerTools {
                 : "Pedido registrado. ")
                 .append("Envie ao cliente exatamente a mensagem abaixo, sem alterar valores:\n\n")
                 .append(OrderText.orderConfirmation(order));
-        if (order.feeStatus() == DeliveryFeeStatus.TO_CONFIRM) {
+        if (placed.alreadyPlaced()) {
+            // a repeated "sim": same order, no new charge or staff warning (create_payment resends the payment)
+            return ToolResult.ok(text.toString());
+        }
+        List<ConversationAction> actions = new ArrayList<>();
+        actions.add(new ConversationAction.NotifyStaff(PaymentText.newOrderForStaff(order)));
+        Optional<PaymentCharge> charge = payments.charge(order);
+        if (order.feeStatus() == DeliveryFeeStatus.TO_CONFIRM && !order.paysOnline()) {
             text.append("\n\nO restaurante vai confirmar a taxa de entrega com você.");
         }
-        if (order.payment().method() != PaymentMethod.PAY_ON_DELIVERY) {
-            text.append("\nO restaurante vai enviar os dados para o pagamento.");
+        text.append(PaymentText.afterConfirmation(order, charge.isPresent()));
+        if (charge.isPresent()) {
+            payments.instructions(order, charge.get())
+                    .forEach(message -> actions.add(new ConversationAction.SendToCustomer(message)));
+        } else if (order.paysOnline() && order.feeStatus() == DeliveryFeeStatus.KNOWN) {
+            actions.add(new ConversationAction.NotifyStaff("⚠️ Não consegui gerar o pagamento online do pedido nº "
+                    + order.number() + ". Envie os dados de pagamento ao cliente."));
         }
-        return ToolResult.ok(text.toString());
+        return new ToolResult(text.toString(), false, actions);
+    }
+
+    private ToolResult createPayment(ToolContext ctx, Map<String, Object> args) {
+        RestaurantPayments.Resent resent = payments.resend(ctx.conversationId());
+        return switch (resent.outcome()) {
+            case SENT -> {
+                List<ConversationAction> actions = payments.instructions(resent.order(), resent.charge()).stream()
+                        .<ConversationAction>map(ConversationAction.SendToCustomer::new).toList();
+                yield new ToolResult("Os dados de pagamento do pedido nº " + resent.order().number()
+                        + " serão enviados logo depois da sua resposta. Diga ao cliente, em uma frase, que eles "
+                        + "vêm a seguir; não repita valores nem códigos.", false, actions);
+            }
+            case NO_ORDER -> ToolResult.failure("Este cliente ainda não tem pedido confirmado.");
+            case ALREADY_PAID -> ToolResult.ok("O pedido nº " + resent.order().number() + " já está pago.");
+            case PAY_ON_DELIVERY -> ToolResult.ok("O pedido nº " + resent.order().number()
+                    + " é pago na entrega; não há Pix nem link.");
+            case FEE_TO_CONFIRM -> ToolResult.ok("A taxa de entrega do pedido nº " + resent.order().number()
+                    + " ainda vai ser confirmada pelo restaurante, que envia os dados de pagamento em seguida.");
+            case NOT_PAYABLE -> ToolResult.ok("O pedido nº " + resent.order().number()
+                    + " não está mais aguardando pagamento (cancelado ou estornado).");
+            case UNAVAILABLE -> new ToolResult("Não foi possível gerar o pagamento agora. Diga ao cliente que o "
+                    + "restaurante vai enviar os dados para o pagamento.", false,
+                    List.of(new ConversationAction.NotifyStaff("⚠️ Não consegui gerar o pagamento online do pedido "
+                            + "nº " + resent.order().number() + ". Envie os dados de pagamento ao cliente.")));
+        };
     }
 
     private ToolResult requestHuman(ToolContext ctx, Map<String, Object> args) {
