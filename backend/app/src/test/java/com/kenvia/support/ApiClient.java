@@ -54,6 +54,15 @@ public final class ApiClient {
                 login(ownerEmail, "password-123"));
     }
 
+    /** Creates an attendant of the tenant (through the owner) and returns their token. */
+    public String newAttendant(TenantAccount tenant, String name) throws Exception {
+        String email = name.toLowerCase(java.util.Locale.ROOT) + "-" + UUID.randomUUID().toString().substring(0, 8)
+                + "@example.com";
+        post(tenant.ownerToken(), Map.of("name", name, "email", email, "password", "password-123",
+                "role", "TENANT_ATTENDANT"), "/api/users").andExpect(status().isCreated());
+        return login(email, "password-123");
+    }
+
     /** Connects the tenant's WhatsApp channel (the provider is faked in tests). */
     public void connectWhatsApp(TenantAccount tenant) throws Exception {
         post(adminToken(), Map.of(), "/api/platform/tenants/{id}/whatsapp/connect", tenant.tenantId())

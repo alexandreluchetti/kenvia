@@ -13,7 +13,9 @@ import com.kenvia.platform.core.gateway.MessageEventPublisherGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import com.kenvia.platform.core.gateway.MessagingChannelGateway;
 import com.kenvia.platform.core.gateway.MessagingGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import com.kenvia.platform.core.gateway.TenantGateway;
+import com.kenvia.platform.core.usecase.messaging.ConversationPanelUseCases;
 import com.kenvia.platform.core.gateway.TransactionGateway;
 import com.kenvia.platform.core.gateway.WebhookReceiptGateway;
 import com.kenvia.platform.core.usecase.messaging.ConnectMessagingChannelUseCase;
@@ -48,6 +50,7 @@ import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.backoff.ExponentialBackOff;
 import org.springframework.web.client.RestClient;
 
@@ -125,9 +128,10 @@ public class MessagingConfiguration {
     }
 
     @Bean
-    OutboundMessageSender outboundMessageSender(MessageGateway messages, MessageEventPublisherGateway publisher,
+    OutboundMessageSender outboundMessageSender(MessageGateway messages, ConversationGateway conversations,
+                                                MessageEventPublisherGateway publisher, PanelNotificationGateway panel,
                                                 TransactionGateway tx, Clock clock) {
-        return new OutboundMessageSender(messages, publisher, tx, clock);
+        return new OutboundMessageSender(messages, conversations, publisher, panel, tx, clock);
     }
 
     @Bean
@@ -141,9 +145,10 @@ public class MessagingConfiguration {
     ConversationResponder customerResponder(TenantGateway tenants, VerticalRegistryGateway verticals,
                                             MessageGateway messages, AgentRunner agentRunner,
                                             LlmProperties llmProperties, ConversationGateway conversations,
-                                            StaffNotifier staff, TransactionGateway tx) {
+                                            StaffNotifier staff, TransactionGateway tx,
+                                            PanelNotificationGateway panel, Clock clock) {
         return new CustomerConversationResponder(tenants, verticals, messages, agentRunner,
-                llmProperties.historyMessages(), conversations, staff, tx);
+                llmProperties.historyMessages(), conversations, staff, tx, panel, clock);
     }
 
     @Bean
@@ -155,6 +160,14 @@ public class MessagingConfiguration {
     }
 
     @Bean
+    ConversationPanelUseCases conversationPanelUseCases(ConversationGateway conversations, MessageGateway messages,
+                                                        AdminPhoneGateway adminPhones, OutboundMessageSender sender,
+                                                        PanelNotificationGateway panel, TransactionGateway tx,
+                                                        Clock clock) {
+        return new ConversationPanelUseCases(conversations, messages, adminPhones, sender, panel, tx, clock);
+    }
+
+    @Bean
     UpdateChannelConnectionUseCase updateChannelConnectionUseCase(MessagingChannelGateway channels,
                                                                   TransactionGateway tx) {
         return new UpdateChannelConnectionUseCase(channels, tx);
@@ -163,8 +176,9 @@ public class MessagingConfiguration {
     @Bean
     RegisterInboundMessageUseCase registerInboundMessageUseCase(ConversationGateway conversations,
                                                                 MessageGateway messages, TransactionGateway tx,
-                                                                DebouncePolicy debounce, Clock clock) {
-        return new RegisterInboundMessageUseCase(conversations, messages, tx, debounce, clock);
+                                                                DebouncePolicy debounce, PanelNotificationGateway panel,
+                                                                Clock clock) {
+        return new RegisterInboundMessageUseCase(conversations, messages, tx, debounce, panel, clock);
     }
 
     @Bean
@@ -185,8 +199,9 @@ public class MessagingConfiguration {
     @Bean
     SendOutboundMessageUseCase sendOutboundMessageUseCase(MessageGateway messages, ConversationGateway conversations,
                                                           MessagingChannelGateway channels, MessagingGateway messaging,
-                                                          TransactionGateway tx, Clock clock) {
-        return new SendOutboundMessageUseCase(messages, conversations, channels, messaging, tx, clock);
+                                                          TransactionGateway tx, PanelNotificationGateway panel,
+                                                          Clock clock) {
+        return new SendOutboundMessageUseCase(messages, conversations, channels, messaging, tx, panel, clock);
     }
 
     @Bean
@@ -196,6 +211,18 @@ public class MessagingConfiguration {
                                                                   Clock clock, MessagingProperties properties) {
         return new ConnectMessagingChannelUseCase(tenants, channels, messaging, tx, clock, properties.provider(),
                 properties.evolutionWebhookUrl());
+    }
+
+    /**
+     * Scheduler of the {@code @Scheduled} jobs. Named "taskScheduler" so Spring picks it over the WebSocket broker's
+     * own scheduler: a slow agent turn must never delay the panel's heartbeats.
+     */
+    @Bean(name = "taskScheduler")
+    ThreadPoolTaskScheduler taskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(2);
+        scheduler.setThreadNamePrefix("kenvia-scheduler-");
+        return scheduler;
     }
 
     @Bean

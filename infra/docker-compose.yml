@@ -1,5 +1,6 @@
 # Kenvia local environment. One command brings everything up:
 #   docker compose -f infra/docker-compose.yml up -d --build
+# Panel: http://localhost:${KENVIA_PANEL_PORT:-3000}
 # Only infrastructure (to run the backend from the IDE / mvn spring-boot:run):
 #   docker compose -f infra/docker-compose.yml up -d postgres kafka evolution-api
 # Values come from infra/.env (copy infra/.env.example). Defaults below are for local development only.
@@ -114,6 +115,8 @@ services:
       MERCADOPAGO_WEBHOOK_SECRET: ${MERCADOPAGO_WEBHOOK_SECRET:-}
       # public URL (tunnel) Mercado Pago uses to notify payments; empty = no notification URL on charges
       KENVIA_PAYMENT_WEBHOOK_BASE_URL: ${KENVIA_PAYMENT_WEBHOOK_BASE_URL:-}
+      # origins allowed to open the panel WebSocket (comma-separated patterns)
+      KENVIA_PANEL_ALLOWED_ORIGINS: ${KENVIA_PANEL_ALLOWED_ORIGINS:-http://localhost:*,http://127.0.0.1:*}
     ports:
       - "${KENVIA_APP_PORT:-8080}:8080"
     healthcheck:
@@ -122,6 +125,16 @@ services:
       timeout: 5s
       retries: 18
       start_period: 20s
+
+  # Web panel (Phase 5): nginx serves the React build and proxies /api and /ws to the app
+  panel:
+    build:
+      context: ../frontend
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${KENVIA_PANEL_PORT:-3000}:80"
 
 volumes:
   pgdata:

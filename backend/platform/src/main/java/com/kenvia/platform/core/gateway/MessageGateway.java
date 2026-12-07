@@ -1,6 +1,7 @@
 package com.kenvia.platform.core.gateway;
 
 import com.kenvia.platform.core.domain.messaging.Message;
+import com.kenvia.platform.core.domain.messaging.MessageView;
 
 import java.time.Instant;
 import java.util.List;
@@ -18,6 +19,12 @@ public interface MessageGateway {
 
     /** The last {@code limit} messages of the conversation, oldest first (context for the agents). */
     List<Message> findRecent(UUID conversationId, int limit);
+
+    /**
+     * Panel history: the last {@code limit} messages created before {@code before} (null: up to now), oldest first,
+     * with the names of the attendants who wrote them.
+     */
+    List<MessageView> listViews(UUID conversationId, Instant before, int limit);
 
     /** Marks every not-yet-processed inbound message of the conversation as processed and returns them in order. */
     List<Message> claimUnprocessedInbound(UUID conversationId, Instant processedAt);

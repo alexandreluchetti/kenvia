@@ -7,7 +7,9 @@ import com.kenvia.platform.core.domain.messaging.InboundMessageReceived;
 import com.kenvia.platform.core.domain.messaging.Message;
 import com.kenvia.platform.core.domain.messaging.MessagingProvider;
 import com.kenvia.platform.core.gateway.ConversationGateway;
+import com.kenvia.platform.core.domain.realtime.PanelEvent;
 import com.kenvia.platform.core.gateway.MessageGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -30,9 +32,10 @@ class RegisterInboundMessageUseCaseTest {
 
     private final ConversationGateway conversations = mock(ConversationGateway.class);
     private final MessageGateway messages = mock(MessageGateway.class);
+    private final PanelNotificationGateway panel = mock(PanelNotificationGateway.class);
     private final RegisterInboundMessageUseCase useCase = new RegisterInboundMessageUseCase(conversations, messages,
             new DirectTransactions(), new DebouncePolicy(Duration.ofSeconds(4), Duration.ofSeconds(15)),
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            panel, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final UUID tenantId = UUID.randomUUID();
     private final UUID channelId = UUID.randomUUID();
@@ -52,6 +55,8 @@ class RegisterInboundMessageUseCaseTest {
         // arrival time, not the provider's second-precision timestamp (keeps the order of a burst)
         assertThat(stored.getValue().createdAt()).isEqualTo(NOW);
         verify(conversations).scheduleProcessing(existing.id(), NOW, NOW.plusSeconds(4), NOW, "João");
+        // the panels see the message at once, whatever the bot does with it
+        verify(panel).publish(existing.tenantId(), PanelEvent.message(existing.id(), stored.getValue().id()));
     }
 
     @Test
@@ -76,6 +81,7 @@ class RegisterInboundMessageUseCaseTest {
 
         assertThat(useCase.execute(event("WA-1"))).isEqualTo(RegisterInboundMessageUseCase.Result.DUPLICATE);
         verify(conversations, never()).scheduleProcessing(any(), any(), any(), any(), any());
+        verify(panel, never()).publish(any(), any());
     }
 
     private Conversation conversation(Instant pendingSince) {

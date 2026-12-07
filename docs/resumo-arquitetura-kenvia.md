@@ -214,3 +214,4 @@ Desenvolvimento assistido por Claude Code, uma fase por vez, com revisão ao fin
 4. Momento da migração para a WhatsApp Cloud API oficial.
 5. Próximas verticais após restaurante.
 6. Confirmar disponibilidade da marca "Kenvia" no INPI (classes 35 e 42) e dos domínios.
+7. Tempo real com mais de uma instância: o broker STOMP em memória só entrega aos painéis da mesma instância. Antes de escalar, fan-out por tópico Kafka ou broker relay (ADR 0009).

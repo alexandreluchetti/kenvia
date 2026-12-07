@@ -66,6 +66,8 @@ public class SecurityConfiguration {
                         // provider webhooks authenticate with their own shared secret
                         .requestMatchers(HttpMethod.POST, "/webhooks/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error").permitAll()
+                        // panel WebSocket: the JWT is checked on the STOMP CONNECT frame (PanelStompInterceptor)
+                        .requestMatchers("/ws", "/ws/**").permitAll()
                         .requestMatchers("/api/platform/**").hasRole(Role.PLATFORM_ADMIN.name())
                         .requestMatchers("/api/users/**", "/api/settings/**").hasRole(Role.TENANT_OWNER.name())
                         .anyRequest().authenticated())

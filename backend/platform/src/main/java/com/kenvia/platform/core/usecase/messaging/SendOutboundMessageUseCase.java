@@ -6,12 +6,16 @@ import com.kenvia.platform.core.domain.messaging.Message;
 import com.kenvia.platform.core.domain.messaging.MessageStatus;
 import com.kenvia.platform.core.domain.messaging.MessagingChannel;
 import com.kenvia.platform.core.domain.messaging.OutboundMessageRequested;
+import com.kenvia.platform.core.domain.realtime.PanelEvent;
 import com.kenvia.platform.core.exception.MessagingProviderException;
 import com.kenvia.platform.core.exception.NotFoundException;
 import com.kenvia.platform.core.gateway.ConversationGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import com.kenvia.platform.core.gateway.MessagingChannelGateway;
 import com.kenvia.platform.core.gateway.MessagingGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
+import com.kenvia.platform.core.domain.realtime.PanelEvent;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import com.kenvia.platform.core.gateway.TransactionGateway;
 
 import java.time.Clock;
@@ -30,11 +34,13 @@ public class SendOutboundMessageUseCase {
     private final MessagingChannelGateway channels;
     private final MessagingGateway messaging;
     private final TransactionGateway transactions;
+    private final PanelNotificationGateway panel;
     private final Clock clock;
 
     public SendOutboundMessageUseCase(MessageGateway messages, ConversationGateway conversations,
                                       MessagingChannelGateway channels, MessagingGateway messaging,
-                                      TransactionGateway transactions, Clock clock) {
+                                      TransactionGateway transactions, PanelNotificationGateway panel, Clock clock) {
+        this.panel = panel;
         this.messages = messages;
         this.conversations = conversations;
         this.channels = channels;
@@ -61,12 +67,14 @@ public class SendOutboundMessageUseCase {
                     messages.markSent(message.id(), externalId, clock.instant());
                     return null;
                 });
+                panel.publish(event.tenantId(), PanelEvent.message(conversation.id(), message.id()));
                 return Result.SENT;
             } catch (MessagingProviderException e) {
                 transactions.inTransaction(() -> {
                     messages.markFailed(message.id(), e.getMessage());
                     return null;
                 });
+                panel.publish(event.tenantId(), PanelEvent.message(conversation.id(), message.id()));
                 throw e;
             }
         });

@@ -7,6 +7,7 @@ import com.kenvia.platform.configuration.properties.PaymentProperties;
 import com.kenvia.platform.core.gateway.ChargeGateway;
 import com.kenvia.platform.core.gateway.ConversationGateway;
 import com.kenvia.platform.core.gateway.PaymentProviderGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import com.kenvia.platform.core.gateway.TenantGateway;
 import com.kenvia.platform.core.gateway.TransactionGateway;
 import com.kenvia.platform.core.gateway.VerticalRegistryGateway;
@@ -69,8 +70,8 @@ public class PaymentConfiguration {
     /** Delivers events to the tenant's vertical; the registry is resolved lazily (verticals publish events too). */
     @Bean
     DomainEventPublisher domainEventPublisher(TenantGateway tenants, ObjectProvider<VerticalRegistryGateway> verticals,
-                                              TransactionGateway tx) {
-        return new VerticalEventDispatcher(tenants, verticals::getObject, tx);
+                                              TransactionGateway tx, PanelNotificationGateway panel) {
+        return new VerticalEventDispatcher(tenants, verticals::getObject, tx, panel);
     }
 
     @Bean

@@ -19,6 +19,7 @@ import com.kenvia.capabilities.core.domain.catalog.PaymentMethod;
 import com.kenvia.capabilities.core.domain.ordering.DeliveryFeeStatus;
 import com.kenvia.capabilities.core.domain.ordering.Order;
 import com.kenvia.capabilities.core.domain.ordering.OrderPaymentChanged;
+import com.kenvia.capabilities.core.domain.ordering.OrderPlaced;
 import com.kenvia.capabilities.core.domain.ordering.OrderStatusChanged;
 import com.kenvia.capabilities.core.exception.OrderingException;
 import com.kenvia.capabilities.core.usecase.ordering.OrderUseCases;
@@ -213,6 +214,8 @@ class RestaurantCustomerToolsTest {
     @Test
     void confirmedPaymentMarksTheOrderPaidAndNotifiesCustomerAndOwnerOnce() {
         placePixOrder();
+        assertThat(store.published).singleElement().isInstanceOf(OrderPlaced.class); // the panel learns about it
+        store.published.clear();
         Order order = store.orders.getFirst();
         PaymentStatusChanged paid = new PaymentStatusChanged(UUID.randomUUID(), tenantId, clock.instant(),
                 UUID.randomUUID(), order.id(), ChargeMethod.PIX, ChargeStatus.PAID, 3100);
@@ -230,6 +233,7 @@ class RestaurantCustomerToolsTest {
     @Test
     void staffMovingTheOrderNotifiesTheCustomerAndInvalidMovesAreRefused() {
         placePixOrder();
+        store.published.clear();
         UUID orderId = store.orders.getFirst().id();
         OrderUseCases orders = RestaurantVerticalFixture.orders(store, clock);
 
