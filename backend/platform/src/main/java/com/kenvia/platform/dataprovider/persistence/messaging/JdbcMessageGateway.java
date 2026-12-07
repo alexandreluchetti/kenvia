@@ -3,6 +3,7 @@ package com.kenvia.platform.dataprovider.persistence.messaging;
 import com.kenvia.platform.core.domain.messaging.Message;
 import com.kenvia.platform.core.domain.messaging.MessageDirection;
 import com.kenvia.platform.core.domain.messaging.MessageStatus;
+import com.kenvia.platform.core.domain.messaging.MessageView;
 import com.kenvia.platform.core.domain.messaging.SenderType;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import org.springframework.jdbc.core.RowMapper;
@@ -26,13 +27,14 @@ public class JdbcMessageGateway implements MessageGateway {
             uuid(rs, "id"), uuid(rs, "tenant_id"), uuid(rs, "conversation_id"),
             MessageDirection.valueOf(rs.getString("direction")), SenderType.valueOf(rs.getString("sender_type")),
             rs.getString("content"), rs.getString("external_id"), MessageStatus.valueOf(rs.getString("status")),
-            rs.getString("error"), instant(rs, "created_at"), instant(rs, "processed_at"), instant(rs, "sent_at"));
+            rs.getString("error"), instant(rs, "created_at"), instant(rs, "processed_at"), instant(rs, "sent_at"),
+            uuid(rs, "author_user_id"));
 
     private static final String INSERT = """
             insert into messages (id, tenant_id, conversation_id, direction, sender_type, content, external_id, status,
-                                  created_at)
+                                  created_at, author_user_id)
             values (:id, :tenantId, :conversationId, :direction, :senderType, :content, :externalId, :status,
-                    :createdAt)""";
+                    :createdAt, :authorUserId)""";
 
     private final JdbcClient jdbc;
 
@@ -62,6 +64,7 @@ public class JdbcMessageGateway implements MessageGateway {
                 .param("externalId", m.externalId())
                 .param("status", m.status().name())
                 .param("createdAt", ts(m.createdAt()))
+                .param("authorUserId", m.authorUserId())
                 .update();
     }
 
@@ -80,6 +83,22 @@ public class JdbcMessageGateway implements MessageGateway {
                 .param("conversationId", conversationId)
                 .param("limit", limit)
                 .query(MAPPER).list();
+    }
+
+    @Override
+    public List<MessageView> listViews(UUID conversationId, Instant before, int limit) {
+        return jdbc.sql("""
+                        select * from (
+                            select m.*, u.name as author_name
+                              from messages m left join users u on u.id = m.author_user_id
+                             where m.conversation_id = :conversationId
+                               and (cast(:before as timestamptz) is null or m.created_at < :before)
+                             order by m.created_at desc, m.id desc limit :limit
+                        ) page order by created_at, id""")
+                .param("conversationId", conversationId)
+                .param("before", ts(before))
+                .param("limit", limit)
+                .query((rs, i) -> new MessageView(MAPPER.mapRow(rs, i), rs.getString("author_name"))).list();
     }
 
     @Override

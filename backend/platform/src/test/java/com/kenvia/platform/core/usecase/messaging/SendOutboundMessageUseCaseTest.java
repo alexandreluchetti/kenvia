@@ -14,6 +14,7 @@ import com.kenvia.platform.core.gateway.ConversationGateway;
 import com.kenvia.platform.core.gateway.MessageGateway;
 import com.kenvia.platform.core.gateway.MessagingChannelGateway;
 import com.kenvia.platform.core.gateway.MessagingGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -40,7 +41,7 @@ class SendOutboundMessageUseCaseTest {
     private final MessagingChannelGateway channels = mock(MessagingChannelGateway.class);
     private final MessagingGateway messaging = mock(MessagingGateway.class);
     private final SendOutboundMessageUseCase useCase = new SendOutboundMessageUseCase(messages, conversations,
-            channels, messaging, new DirectTransactions(), Clock.fixed(NOW, ZoneOffset.UTC));
+            channels, messaging, new DirectTransactions(), PanelNotificationGateway.NONE, Clock.fixed(NOW, ZoneOffset.UTC));
 
     private final UUID tenantId = UUID.randomUUID();
     private final MessagingChannel channel = MessagingChannel.create(tenantId, MessagingProvider.EVOLUTION,
@@ -68,7 +69,7 @@ class SendOutboundMessageUseCaseTest {
     @Test
     void alreadySentIsNotResent() {
         Message sent = new Message(pending.id(), tenantId, conversation.id(), MessageDirection.OUTBOUND,
-                SenderType.BOT, "Eco: Oi", "WA-OUT-1", MessageStatus.SENT, null, NOW, null, NOW);
+                SenderType.BOT, "Eco: Oi", "WA-OUT-1", MessageStatus.SENT, null, NOW, null, NOW, null);
         when(messages.findById(pending.id())).thenReturn(Optional.of(sent));
 
         assertThat(useCase.execute(event())).isEqualTo(SendOutboundMessageUseCase.Result.ALREADY_SENT);

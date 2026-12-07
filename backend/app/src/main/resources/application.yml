@@ -67,6 +67,9 @@ kenvia:
     history-messages: 20
     # server-side fallback model when Claude declines a request (beta header server-side-fallback-2026-07-01)
     refusal-fallback: ${KENVIA_LLM_REFUSAL_FALLBACK:true}
+  panel:
+    # origins allowed to open the panel WebSocket (the socket authenticates with the JWT, never cookies)
+    allowed-origins: ${KENVIA_PANEL_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   payments:
     # public URL Mercado Pago uses to reach this app (local dev: a tunnel such as ngrok or cloudflared)
     webhook-base-url: ${KENVIA_PAYMENT_WEBHOOK_BASE_URL:}

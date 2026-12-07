@@ -2,6 +2,8 @@ package com.kenvia.platform.dataprovider.persistence.messaging;
 
 import com.kenvia.platform.core.domain.messaging.BotStatus;
 import com.kenvia.platform.core.domain.messaging.Conversation;
+import com.kenvia.platform.core.domain.messaging.ConversationView;
+import com.kenvia.platform.core.domain.messaging.SenderType;
 import com.kenvia.platform.core.gateway.ConversationGateway;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -94,8 +96,49 @@ public class JdbcConversationGateway implements ConversationGateway {
     }
 
     @Override
-    public void updateBotStatus(UUID conversationId, BotStatus status) {
-        jdbc.sql("update conversations set bot_status = :status where id = :id")
-                .param("status", status.name()).param("id", conversationId).update();
+    public void touch(UUID conversationId, Instant lastMessageAt) {
+        jdbc.sql("update conversations set last_message_at = greatest(last_message_at, :at) where id = :id")
+                .param("at", ts(lastMessageAt)).param("id", conversationId).update();
+    }
+
+    @Override
+    public void updateBotStatus(UUID conversationId, BotStatus status, UUID assignedUserId, Instant at) {
+        jdbc.sql("""
+                        update conversations
+                           set bot_status = :status, assigned_user_id = :userId, bot_status_changed_at = :at
+                         where id = :id""")
+                .param("status", status.name())
+                .param("userId", assignedUserId)
+                .param("at", ts(at))
+                .param("id", conversationId)
+                .update();
+    }
+
+    private static final String VIEW_SELECT = """
+            select c.*, u.name as assigned_user_name,
+                   last.sender_type as last_sender_type, last.content as last_content, last.created_at as last_at
+              from conversations c
+              left join users u on u.id = c.assigned_user_id
+              left join lateral (
+                  select m.sender_type, m.content, m.created_at from messages m
+                   where m.conversation_id = c.id order by m.created_at desc, m.id desc limit 1
+              ) last on true""";
+
+    private static final RowMapper<ConversationView> VIEW_MAPPER = (rs, i) -> new ConversationView(
+            MAPPER.mapRow(rs, i), uuid(rs, "assigned_user_id"), rs.getString("assigned_user_name"),
+            instant(rs, "bot_status_changed_at"),
+            rs.getString("last_sender_type") == null ? null : new ConversationView.LastMessage(
+                    SenderType.valueOf(rs.getString("last_sender_type")), rs.getString("last_content"),
+                    instant(rs, "last_at")));
+
+    @Override
+    public List<ConversationView> listViews(int limit) {
+        return jdbc.sql(VIEW_SELECT + " order by c.last_message_at desc, c.id limit :limit")
+                .param("limit", limit).query(VIEW_MAPPER).list();
+    }
+
+    @Override
+    public Optional<ConversationView> findView(UUID conversationId) {
+        return jdbc.sql(VIEW_SELECT + " where c.id = :id").param("id", conversationId).query(VIEW_MAPPER).optional();
     }
 }

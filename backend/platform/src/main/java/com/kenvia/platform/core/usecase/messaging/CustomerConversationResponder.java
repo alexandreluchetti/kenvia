@@ -7,12 +7,15 @@ import com.kenvia.api.vertical.Vertical;
 import com.kenvia.platform.core.domain.messaging.BotStatus;
 import com.kenvia.platform.core.domain.messaging.Conversation;
 import com.kenvia.platform.core.gateway.ConversationGateway;
+import com.kenvia.platform.core.domain.realtime.PanelEvent;
 import com.kenvia.platform.core.gateway.MessageGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import com.kenvia.platform.core.gateway.TenantGateway;
 import com.kenvia.platform.core.gateway.TransactionGateway;
 import com.kenvia.platform.core.gateway.VerticalRegistryGateway;
 import com.kenvia.platform.core.usecase.agent.AgentRunner;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,15 +32,20 @@ public class CustomerConversationResponder extends AgentConversationResponder {
     private final ConversationGateway conversations;
     private final StaffNotifier staff;
     private final TransactionGateway transactions;
+    private final PanelNotificationGateway panel;
+    private final Clock clock;
 
     public CustomerConversationResponder(TenantGateway tenants, VerticalRegistryGateway verticals,
                                          MessageGateway messages, AgentRunner agentRunner, int historyLimit,
                                          ConversationGateway conversations, StaffNotifier staff,
-                                         TransactionGateway transactions) {
+                                         TransactionGateway transactions, PanelNotificationGateway panel,
+                                         Clock clock) {
         super(tenants, verticals, messages, agentRunner, historyLimit);
         this.conversations = conversations;
         this.staff = staff;
         this.transactions = transactions;
+        this.panel = panel;
+        this.clock = clock;
     }
 
     @Override
@@ -65,9 +73,11 @@ public class CustomerConversationResponder extends AgentConversationResponder {
                     if (!handedOff) {
                         handedOff = true;
                         transactions.inTransaction(() -> {
-                            conversations.updateBotStatus(conversation.id(), BotStatus.PAUSED);
+                            conversations.updateBotStatus(conversation.id(), BotStatus.PAUSED, null,
+                                    clock.instant());
                             return null;
                         });
+                        panel.publish(conversation.tenantId(), PanelEvent.conversation(conversation.id()));
                         staff.notify(conversation, handOffText(conversation, handOff.reason()));
                     }
                 }
@@ -82,6 +92,7 @@ public class CustomerConversationResponder extends AgentConversationResponder {
         String who = conversation.customerName() == null ? conversation.customerPhone()
                 : conversation.customerName() + " (" + conversation.customerPhone() + ")";
         return "🔔 *Atendimento humano solicitado*\nCliente: " + who + "\nMotivo: " + reason
-                + "\n\nO robô foi pausado nesta conversa. Responda o cliente pelo WhatsApp do estabelecimento.";
+                + "\n\nO robô foi pausado nesta conversa. Assuma e responda pelo painel (Conversas). Ao terminar, "
+                + "devolva a conversa ao robô.";
     }
 }

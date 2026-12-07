@@ -7,7 +7,9 @@ import com.kenvia.platform.core.domain.messaging.BotStatus;
 import com.kenvia.platform.core.domain.messaging.Conversation;
 import com.kenvia.platform.core.gateway.AdminPhoneGateway;
 import com.kenvia.platform.core.gateway.ConversationGateway;
+import com.kenvia.platform.core.domain.realtime.PanelEvent;
 import com.kenvia.platform.core.gateway.MessageGateway;
+import com.kenvia.platform.core.gateway.PanelNotificationGateway;
 import com.kenvia.platform.core.gateway.TenantGateway;
 import com.kenvia.platform.core.gateway.VerticalRegistryGateway;
 import com.kenvia.platform.core.usecase.agent.AgentRunner;
@@ -35,9 +37,11 @@ class CustomerConversationResponderTest {
 
     private final ConversationGateway conversations = mock(ConversationGateway.class);
     private final StaffNotifier staff = mock(StaffNotifier.class);
+    private final PanelNotificationGateway panel = mock(PanelNotificationGateway.class);
     private final CustomerConversationResponder responder = new CustomerConversationResponder(
             mock(TenantGateway.class), mock(VerticalRegistryGateway.class), mock(MessageGateway.class),
-            mock(AgentRunner.class), 20, conversations, staff, new DirectTransactions());
+            mock(AgentRunner.class), 20, conversations, staff, new DirectTransactions(), panel,
+            Clock.fixed(NOW, ZoneOffset.UTC));
     private final Conversation conversation = Conversation.start(UUID.randomUUID(), UUID.randomUUID(),
             "5511988887777", "Bruno", NOW);
 
@@ -47,7 +51,8 @@ class CustomerConversationResponderTest {
                 new ConversationAction.HandOffToHuman("Reclamação"),
                 new ConversationAction.HandOffToHuman("Reclamação de novo")));
 
-        verify(conversations, times(1)).updateBotStatus(conversation.id(), BotStatus.PAUSED);
+        verify(conversations, times(1)).updateBotStatus(conversation.id(), BotStatus.PAUSED, null, NOW);
+        verify(panel, times(1)).publish(conversation.tenantId(), PanelEvent.conversation(conversation.id()));
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(staff, times(1)).notify(eq(conversation), text.capture());
         assertThat(text.getValue()).contains("Bruno (5511988887777)").contains("Motivo: Reclamação")
@@ -58,7 +63,7 @@ class CustomerConversationResponderTest {
     void notificationsDoNotPauseTheBot() {
         responder.afterTurn(conversation, result(new ConversationAction.NotifyStaff("Bairro fora da tabela")));
 
-        verify(conversations, never()).updateBotStatus(any(), any());
+        verify(conversations, never()).updateBotStatus(any(), any(), any(), any());
         verify(staff).notify(conversation, "Bairro fora da tabela");
     }
 

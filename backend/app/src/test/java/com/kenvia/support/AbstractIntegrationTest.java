@@ -23,7 +23,8 @@ import java.time.Duration;
  * {@link FakePaymentProvider}.
  * Containers are shared by every integration test (singleton pattern) and stopped by Ryuk.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+// a real port: the panel WebSocket is tested end to end (MockMvc keeps working for the REST API)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import({RecordingMessagingGateway.Config.class, ScriptedLlmGateway.Config.class, FakePaymentProvider.Config.class})

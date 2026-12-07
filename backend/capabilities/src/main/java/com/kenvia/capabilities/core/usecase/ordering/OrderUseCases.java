@@ -7,6 +7,7 @@ import com.kenvia.capabilities.core.domain.ordering.Cart;
 import com.kenvia.capabilities.core.domain.ordering.Order;
 import com.kenvia.capabilities.core.domain.ordering.OrderEvent;
 import com.kenvia.capabilities.core.domain.ordering.OrderPaymentChanged;
+import com.kenvia.capabilities.core.domain.ordering.OrderPlaced;
 import com.kenvia.capabilities.core.domain.ordering.OrderStatus;
 import com.kenvia.capabilities.core.domain.ordering.OrderStatusChanged;
 import com.kenvia.capabilities.core.domain.ordering.PaymentStatus;
@@ -67,7 +68,7 @@ public class OrderUseCases {
      */
     public Order place(UUID conversationId, Instant customerRepliedAt) {
         UUID tenantId = OrderingTenant.require();
-        return transactions.inTransaction(() -> {
+        Order placed = transactions.inTransaction(() -> {
             Instant now = clock.instant();
             Cart cart = carts.findCart(conversationId)
                     .filter(c -> now.isBefore(c.updatedAt().plus(cartTtl)))
@@ -91,6 +92,8 @@ public class OrderUseCases {
             carts.deleteCart(conversationId);
             return order;
         });
+        events.publish(new OrderPlaced(UUID.randomUUID(), tenantId, placed.createdAt(), placed));
+        return placed;
     }
 
     /** The conversation's last order, if placed within {@code window} (e.g. to answer a repeated confirmation). */
