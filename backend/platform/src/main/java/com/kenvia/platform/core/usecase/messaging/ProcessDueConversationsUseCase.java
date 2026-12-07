@@ -13,7 +13,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Runs periodically (scheduler). Claims conversations whose debounce window elapsed and hands each block of
@@ -100,8 +99,9 @@ public class ProcessDueConversationsUseCase {
             return;
         }
         ConversationResponder responder = admin ? adminResponder : customerResponder;
-        Optional<String> reply = responder.respond(conversation, block.messages());
-        reply.ifPresent(text -> sender.sendBotMessage(conversation, text));
+        for (String text : responder.respond(conversation, block.messages())) {
+            sender.sendBotMessage(conversation, text);
+        }
     }
 
     private void reschedule(Block block) {

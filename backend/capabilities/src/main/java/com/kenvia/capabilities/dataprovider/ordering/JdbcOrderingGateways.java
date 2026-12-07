@@ -6,6 +6,7 @@ import com.kenvia.capabilities.core.domain.ordering.Cart;
 import com.kenvia.capabilities.core.domain.ordering.DeliveryAddress;
 import com.kenvia.capabilities.core.domain.ordering.DeliveryFeeStatus;
 import com.kenvia.capabilities.core.domain.ordering.Order;
+import com.kenvia.capabilities.core.domain.ordering.OrderEvent;
 import com.kenvia.capabilities.core.domain.ordering.OrderStatus;
 import com.kenvia.capabilities.core.domain.ordering.PaymentChoice;
 import com.kenvia.capabilities.core.domain.ordering.PaymentStatus;
@@ -164,6 +165,49 @@ public class JdbcOrderingGateways implements CartGateway, OrderGateway {
                          order by created_at, number""")
                 .param("tenantId", tenantId).param("from", ts(from)).param("to", ts(to))
                 .query(orderMapper).list();
+    }
+
+    @Override
+    public Optional<Order> findById(UUID orderId) {
+        return jdbc.sql("select * from orders where id = :id").param("id", orderId).query(orderMapper).optional();
+    }
+
+    @Override
+    public boolean updateStatus(UUID orderId, OrderStatus from, OrderStatus to, Instant at) {
+        return jdbc.sql("update orders set status = :to, updated_at = :at where id = :id and status = :from")
+                .param("to", to.name()).param("at", ts(at)).param("id", orderId).param("from", from.name())
+                .update() == 1;
+    }
+
+    @Override
+    public boolean updatePaymentStatus(UUID orderId, PaymentStatus from, PaymentStatus to, Instant at) {
+        return jdbc.sql("""
+                        update orders set payment_status = :to, updated_at = :at
+                         where id = :id and payment_status = :from""")
+                .param("to", to.name()).param("at", ts(at)).param("id", orderId).param("from", from.name())
+                .update() == 1;
+    }
+
+    @Override
+    public void addEvent(OrderEvent event) {
+        jdbc.sql("""
+                        insert into order_events (id, tenant_id, order_id, kind, from_value, to_value, actor, created_at)
+                        values (:id, :tenantId, :orderId, :kind, :from, :to, :actor, :at)""")
+                .param("id", event.id()).param("tenantId", event.tenantId()).param("orderId", event.orderId())
+                .param("kind", event.kind().name()).param("from", event.from()).param("to", event.to())
+                .param("actor", event.actor()).param("at", ts(event.createdAt()))
+                .update();
+    }
+
+    @Override
+    public List<OrderEvent> events(UUID orderId) {
+        return jdbc.sql("select * from order_events where order_id = :id order by created_at, kind desc")
+                .param("id", orderId)
+                .query((rs, i) -> new OrderEvent(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("order_id", UUID.class), OrderEvent.Kind.valueOf(rs.getString("kind")),
+                        rs.getString("from_value"), rs.getString("to_value"), rs.getString("actor"),
+                        instant(rs, "created_at")))
+                .list();
     }
 
     // ---- mapping ----------------------------------------------------------------------------------------

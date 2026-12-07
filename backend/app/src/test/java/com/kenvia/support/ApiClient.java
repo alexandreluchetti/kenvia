@@ -74,6 +74,20 @@ public final class ApiClient {
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)));
     }
 
+    public ResultActions patch(String token, Object payload, String path, Object... vars) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.patch(path, vars).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)));
+    }
+
+    /** Posts a Mercado Pago "payment changed" notification, as sent to the notification_url of a charge. */
+    public ResultActions mercadoPagoNotification(String token, String paymentId) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.post("/webhooks/mercadopago")
+                .param("token", token).param("data.id", paymentId).param("type", "payment")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("action", "payment.updated", "api_version", "v1",
+                        "type", "payment", "live_mode", false, "data", Map.of("id", paymentId)))));
+    }
+
     public JsonNode read(ResultActions result) throws Exception {
         return json.readTree(result.andReturn().getResponse().getContentAsString());
     }

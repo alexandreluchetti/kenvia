@@ -13,12 +13,14 @@ import com.kenvia.platform.core.gateway.TransactionGateway;
 import com.kenvia.platform.core.gateway.VerticalRegistryGateway;
 import com.kenvia.platform.core.usecase.agent.AgentRunner;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * The AI attendant: answers customers with the vertical's prompt and customer tools, then performs the side effects
  * the tools asked for. A hand-off pauses the bot in this conversation (the customer's next messages are only
- * stored) and warns the staff; the reply of this turn still goes out (e.g. "vou chamar um atendente").
+ * stored) and warns the staff; the reply of this turn still goes out (e.g. "vou chamar um atendente"). Messages
+ * the tools asked to send verbatim (e.g. a Pix code) go out right after the reply.
  */
 public class CustomerConversationResponder extends AgentConversationResponder {
 
@@ -54,7 +56,8 @@ public class CustomerConversationResponder extends AgentConversationResponder {
     }
 
     @Override
-    protected void afterTurn(Conversation conversation, AgentRunner.Result result) {
+    protected List<String> afterTurn(Conversation conversation, AgentRunner.Result result) {
+        List<String> followUps = new ArrayList<>();
         boolean handedOff = false;
         for (ConversationAction action : result.actions()) {
             switch (action) {
@@ -69,8 +72,10 @@ public class CustomerConversationResponder extends AgentConversationResponder {
                     }
                 }
                 case ConversationAction.NotifyStaff notify -> staff.notify(conversation, notify.message());
+                case ConversationAction.SendToCustomer send -> followUps.add(send.text());
             }
         }
+        return followUps;
     }
 
     static String handOffText(Conversation conversation, String reason) {

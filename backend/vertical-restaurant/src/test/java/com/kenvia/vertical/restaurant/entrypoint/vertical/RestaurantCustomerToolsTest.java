@@ -1,5 +1,8 @@
 package com.kenvia.vertical.restaurant.entrypoint.vertical;
 
+import com.kenvia.api.event.PaymentStatusChanged;
+import com.kenvia.api.payment.ChargeMethod;
+import com.kenvia.api.payment.ChargeStatus;
 import com.kenvia.api.tenant.TenantContext;
 import com.kenvia.api.tenant.TenantContextHolder;
 import com.kenvia.api.vertical.ConversationAction;
@@ -15,6 +18,10 @@ import com.kenvia.capabilities.core.domain.catalog.OpeningHours;
 import com.kenvia.capabilities.core.domain.catalog.PaymentMethod;
 import com.kenvia.capabilities.core.domain.ordering.DeliveryFeeStatus;
 import com.kenvia.capabilities.core.domain.ordering.Order;
+import com.kenvia.capabilities.core.domain.ordering.OrderPaymentChanged;
+import com.kenvia.capabilities.core.domain.ordering.OrderStatusChanged;
+import com.kenvia.capabilities.core.exception.OrderingException;
+import com.kenvia.capabilities.core.usecase.ordering.OrderUseCases;
 import com.kenvia.capabilities.core.domain.ordering.OrderStatus;
 import com.kenvia.capabilities.core.domain.ordering.PaymentStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +39,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Customer attendant tools: rules enforced by code, totals computed by code. */
 class RestaurantCustomerToolsTest {
@@ -42,7 +50,9 @@ class RestaurantCustomerToolsTest {
 
     private final RestaurantVerticalFixture.MutableClock clock = new RestaurantVerticalFixture.MutableClock(NOON);
     private final InMemoryRestaurantStore store = new InMemoryRestaurantStore();
-    private final RestaurantVertical vertical = RestaurantVerticalFixture.vertical(store, clock);
+    private final RestaurantVerticalFixture.FakePayments payments = new RestaurantVerticalFixture.FakePayments(clock);
+    private final RestaurantVerticalFixture.RecordingNotifier notifier = new RestaurantVerticalFixture.RecordingNotifier();
+    private final RestaurantVertical vertical = RestaurantVerticalFixture.vertical(store, clock, payments, notifier);
     private final UUID tenantId = UUID.randomUUID();
     private final TenantContext tenant = new TenantContext(tenantId, "Marmitaria da Ana", "restaurant", Map.of());
     private final UUID conversation = UUID.randomUUID();
@@ -71,7 +81,7 @@ class RestaurantCustomerToolsTest {
         assertThat(vertical.customerTools()).extracting(ToolDefinition::name).containsExactly(
                 "get_business_info", "get_today_menu", "add_to_cart", "update_cart_item", "remove_from_cart",
                 "view_cart", "set_delivery_address", "get_delivery_fee", "set_payment_method", "confirm_order",
-                "request_human");
+                "create_payment", "request_human");
         assertThat(vertical.systemPrompt(tenant))
                 .contains("Marmitaria da Ana")
                 .contains("terça-feira, 01/12/2026")
@@ -130,7 +140,119 @@ class RestaurantCustomerToolsTest {
         // a repeated "sim" returns the same order instead of failing or duplicating
         ToolResult again = call("confirm_order", "sim", Map.of());
         assertThat(again.content()).contains("já tinha sido registrado").contains("Pedido nº 1");
+        assertThat(again.actions()).isEmpty(); // no second charge, no second warning to the owner
         assertThat(store.orders).hasSize(1);
+        assertThat(payments.requests).hasSize(1);
+    }
+
+    @Test
+    void pixOrderSendsTheCodeRightAfterTheConfirmationAndWarnsTheOwner() {
+        ToolResult confirmed = placePixOrder();
+
+        assertThat(confirmed.content()).contains("✅ *Pedido nº 1 confirmado!*").contains("O código Pix vem a seguir");
+        Order order = store.orders.getFirst();
+        assertThat(payments.requests).singleElement().satisfies(request -> {
+            assertThat(request.referenceId()).isEqualTo(order.id());
+            assertThat(request.method()).isEqualTo(ChargeMethod.PIX);
+            assertThat(request.amountCents()).isEqualTo(3100); // G 26,00 + entrega 5,00, from the order
+        });
+        assertThat(confirmed.actions()).hasSize(3);
+        assertThat(confirmed.actions().getFirst()).isInstanceOfSatisfying(ConversationAction.NotifyStaff.class,
+                staff -> assertThat(staff.message()).contains("Novo pedido nº 1").contains("Ana (5511999990000)")
+                        .contains("*Total: R$ 31,00*").contains("Pagamento: aguardando (Pix)"));
+        assertThat(confirmed.actions().subList(1, 3)).extracting(a -> ((ConversationAction.SendToCustomer) a).text())
+                .satisfiesExactly(
+                        intro -> assertThat(intro).contains("Pix do pedido nº 1").contains("R$ 31,00")
+                                .contains("Válido até 12:30"),
+                        code -> assertThat(code).isEqualTo("00020126PIX-COPIA-E-COLA"));
+    }
+
+    @Test
+    void providerOutageStillConfirmsTheOrderAndAsksTheStaffToSendThePayment() {
+        payments.available = false;
+
+        ToolResult confirmed = placePixOrder();
+
+        assertThat(confirmed.error()).isFalse();
+        assertThat(confirmed.content()).contains("vai enviar os dados para o pagamento");
+        assertThat(confirmed.actions()).hasSize(2).allMatch(a -> a instanceof ConversationAction.NotifyStaff);
+        assertThat(((ConversationAction.NotifyStaff) confirmed.actions().getLast()).message())
+                .contains("Não consegui gerar o pagamento online do pedido nº 1");
+        assertThat(store.orders.getFirst().paymentStatus()).isEqualTo(PaymentStatus.PENDING);
+    }
+
+    @Test
+    void createPaymentResendsTheChargeAndReopensAFailedPayment() {
+        placePixOrder();
+        Order order = store.orders.getFirst();
+        RestaurantVerticalFixture.orders(store, clock).changePaymentStatus(order.id(), PaymentStatus.FAILED,
+                OrderUseCases.PAYMENT_PROVIDER);
+
+        ToolResult resent = call("create_payment", "o pix expirou, manda outro", Map.of());
+
+        assertThat(resent.content()).contains("vêm a seguir").doesNotContain("PIX-COPIA-E-COLA");
+        assertThat(resent.actions()).hasSize(2).allMatch(a -> a instanceof ConversationAction.SendToCustomer);
+        assertThat(store.orders.getFirst().paymentStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payments.requests).hasSize(2);
+    }
+
+    @Test
+    void createPaymentWithoutOnlinePaymentChargesNothing() {
+        assertThat(call("create_payment", "manda o pix", Map.of()).error()).isTrue();
+
+        readyCart();
+        call("set_payment_method", "na entrega", Map.of("method", "PAY_ON_DELIVERY"));
+        call("view_cart", "fecha", Map.of());
+        clock.advance(Duration.ofSeconds(5));
+        call("confirm_order", "sim", Map.of());
+
+        assertThat(call("create_payment", "manda o pix", Map.of()).content()).contains("pago na entrega");
+        assertThat(payments.requests).isEmpty();
+    }
+
+    @Test
+    void confirmedPaymentMarksTheOrderPaidAndNotifiesCustomerAndOwnerOnce() {
+        placePixOrder();
+        Order order = store.orders.getFirst();
+        PaymentStatusChanged paid = new PaymentStatusChanged(UUID.randomUUID(), tenantId, clock.instant(),
+                UUID.randomUUID(), order.id(), ChargeMethod.PIX, ChargeStatus.PAID, 3100);
+
+        vertical.onEvent(paid);
+        vertical.onEvent(paid); // provider delivered the notification twice
+        store.published.forEach(vertical::onEvent); // what the platform does after each commit
+
+        assertThat(store.orders.getFirst().paymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(store.published).singleElement().isInstanceOf(OrderPaymentChanged.class);
+        assertThat(notifier.toCustomer()).containsExactly("✅ Pagamento do pedido nº 1 recebido (R$ 31,00). Obrigado!");
+        assertThat(notifier.toStaff()).singleElement().asString().contains("Pedido nº 1 pago").contains("R$ 31,00");
+    }
+
+    @Test
+    void staffMovingTheOrderNotifiesTheCustomerAndInvalidMovesAreRefused() {
+        placePixOrder();
+        UUID orderId = store.orders.getFirst().id();
+        OrderUseCases orders = RestaurantVerticalFixture.orders(store, clock);
+
+        assertThatThrownBy(() -> orders.changeStatus(orderId, OrderStatus.DELIVERED, OrderUseCases.user("u1")))
+                .isInstanceOf(OrderingException.class);
+        orders.changeStatus(orderId, OrderStatus.PREPARING, OrderUseCases.user("u1"));
+        orders.changeStatus(orderId, OrderStatus.OUT_FOR_DELIVERY, OrderUseCases.user("u1"));
+        store.published.forEach(vertical::onEvent);
+
+        assertThat(store.published).allMatch(e -> e instanceof OrderStatusChanged);
+        assertThat(notifier.toCustomer()).containsExactly("👩‍🍳 Seu pedido nº 1 está sendo preparado.",
+                "🛵 Seu pedido nº 1 saiu para entrega!");
+        assertThat(store.orderEvents).extracting(e -> e.kind() + ":" + e.from() + "->" + e.to() + " by " + e.actor())
+                .containsExactly("STATUS:null->CONFIRMED by customer", "PAYMENT:null->PENDING by customer",
+                        "STATUS:CONFIRMED->PREPARING by user:u1", "STATUS:PREPARING->OUT_FOR_DELIVERY by user:u1");
+    }
+
+    /** Pix order of 1 frango G (R$ 26,00) + entrega Centro (R$ 5,00), confirmed after the summary. */
+    private ToolResult placePixOrder() {
+        readyCart();
+        call("view_cart", "fecha", Map.of());
+        clock.advance(Duration.ofSeconds(30));
+        return call("confirm_order", "sim", Map.of());
     }
 
     @Test
@@ -189,6 +311,7 @@ class RestaurantCustomerToolsTest {
         assertThat(order.feeStatus()).isEqualTo(DeliveryFeeStatus.TO_CONFIRM);
         assertThat(order.deliveryFeeCents()).isNull();
         assertThat(order.paymentStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payments.requests).isEmpty(); // the total is not final: no charge until the fee is confirmed
     }
 
     @Test

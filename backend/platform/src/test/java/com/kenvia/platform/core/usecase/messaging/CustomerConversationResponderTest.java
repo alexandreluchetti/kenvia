@@ -63,6 +63,17 @@ class CustomerConversationResponderTest {
     }
 
     @Test
+    void messagesForTheCustomerGoOutVerbatimAfterTheReplyInOrder() {
+        List<String> followUps = responder.afterTurn(conversation, result(
+                new ConversationAction.NotifyStaff("Novo pedido"),
+                new ConversationAction.SendToCustomer("Pix do pedido nº 1"),
+                new ConversationAction.SendToCustomer("00020126CODE")));
+
+        assertThat(followUps).containsExactly("Pix do pedido nº 1", "00020126CODE");
+        verify(staff).notify(conversation, "Novo pedido");
+    }
+
+    @Test
     void staffIsWarnedOnEveryAdministratorNumberThroughTheCustomersChannel() {
         AdminPhoneGateway phones = mock(AdminPhoneGateway.class);
         OutboundMessageSender sender = mock(OutboundMessageSender.class);
